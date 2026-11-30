@@ -1,0 +1,310 @@
+# Wiremap format
+
+## Introduction
+
+Wiremap describes the architecture of one repository's system: what runs and what stores (nodes), how each acts on the others (edges), the business data that moves between them, the sets of nodes the repository states (groups), and constraints on edges (rules). Every edge, every group and every node the repository defines is backed by **anchors**: lines of the repository's own files that make it exist, or, when that proof lives outside the repository, a note that says where. A node or edge that is not built yet is marked `planned` and has no anchors.
+
+A model is two files at the root of the repository:
+
+- `wiremap/model.txt`, the **model file**, holds the nodes, edges, data, groups and rules.
+- `wiremap/evidence.txt`, the **evidence file**, holds the anchors.
+
+The **repository root** is the directory that contains `wiremap/`.
+
+The format is designed to be read as a diff. Each edge is one line inside the block of the node it starts from, so a pull request changes one line per changed edge, and git's hunk header names the node. Each file has a single canonical form, which fixes spacing and sort order, so a diff shows only what changed.
+
+The key words MUST, MUST NOT and MAY are to be interpreted as described in RFC 2119.
+
+### Example
+
+`wiremap/model.txt`:
+
+```
+service billing {
+  read orders-db : order
+  write invoices-db : invoice
+  consume order-placed : order
+}
+service checkout {
+  call api.pay.example.com : card
+  call billing : invoice
+  call fraud-check planned : order
+  write orders-db : customer, order
+  publish order-placed : order
+}
+service fraud-check planned
+service storefront {
+  call checkout : cart, customer
+}
+store invoices-db
+store orders-db
+channel order-placed
+external api.pay.example.com outside
+actor user {
+  call storefront via ingress-nginx : customer
+}
+
+data card sensitive payment
+data cart schema proto/cart.proto#Cart
+data customer sensitive pii
+data invoice schema api/billing.yaml from order
+data order schema proto/order.proto#Order
+
+group orders {
+  member checkout
+  member orders-db
+  member storefront
+}
+group payments {
+  member billing
+  member invoices-db
+}
+group shop {
+  group orders
+  group payments
+}
+
+rule no call to any external carrying any pii
+rule no edge from storefront to any store
+rule no publish to order-placed except from checkout
+rule no read from group orders to invoices-db
+rule no write to invoices-db except from group payments
+```
+
+`wiremap/evidence.txt`:
+
+```
+service billing {
+  at deploy/compose.yaml | billing:
+  read orders-db at services/billing/main.go | orders := store.Open(cfg.OrdersDSN)
+  read orders-db at deploy/billing.env | ORDERS_DSN=postgres://db:5432/orders-db
+  write invoices-db at services/billing/main.go | invoices := store.Open(cfg.InvoicesDSN)
+  write invoices-db at deploy/billing.env | INVOICES_DSN=postgres://db:5432/invoices-db
+  consume order-placed at services/billing/main.go | bus.Subscribe(cfg.Subscription, onOrderPlaced)
+  consume order-placed known | subscription billing-orders on order-placed is created by the platform team in the cloud console
+}
+service checkout {
+  at deploy/compose.yaml | checkout:
+  call api.pay.example.com at services/checkout/pay.go | pay.NewClient(cfg.PayURL)
+  call api.pay.example.com at deploy/checkout.env | PAY_URL=https://api.pay.example.com/v2
+  call billing at services/checkout/main.go | billingpb.NewBillingClient(conn)
+  call billing at deploy/checkout.env | BILLING_ADDR=billing:9000
+  write orders-db at services/checkout/main.go | orders := store.Open(cfg.OrdersDSN)
+  write orders-db at deploy/checkout.env | ORDERS_DSN=postgres://db:5432/orders-db
+  publish order-placed at services/checkout/main.go | bus.Publisher("order-placed")
+}
+service storefront {
+  at deploy/compose.yaml | storefront:
+  call checkout at services/storefront/server.ts | new CheckoutClient(process.env.CHECKOUT_URL)
+  call checkout at deploy/storefront.env | CHECKOUT_URL=http://checkout:8080
+}
+store invoices-db {
+  at deploy/billing.env | INVOICES_DSN=postgres://db:5432/invoices-db
+}
+store orders-db {
+  at deploy/billing.env | ORDERS_DSN=postgres://db:5432/orders-db
+}
+channel order-placed {
+  at deploy/topics.tf | name = "order-placed"
+}
+actor user {
+  call storefront at deploy/ingress.yaml | service: storefront
+}
+
+group orders {
+  member checkout at docs/teams.md | - checkout: run by the orders team
+  member orders-db at docs/teams.md | - orders-db: run by the orders team
+  member storefront at docs/teams.md | - storefront: run by the orders team
+}
+group payments {
+  at docs/teams.md | The payments team runs billing and invoices-db.
+}
+group shop {
+  at docs/teams.md | The shop department has two teams: orders and payments.
+}
+```
+
+## Lexical structure
+
+This section and the grammar say what a reader accepts. The [canonical form](#canonical-form) is stricter.
+
+**Notation.** The grammar here and in the next section uses `::=` for definitions, `|` for alternatives, `?` for optional, `*` for zero or more and `+` for one or more. Quoted strings are literal. `[...]` is one character from the characters and ranges it lists, so `[a-z0-9]` is one ASCII lowercase letter or ASCII digit.
+
+**Encoding.** Both files MUST exist and be UTF-8 without a byte order mark. A line ends with LF (U+000A) or CRLF, and the last line MAY have no line ending. A file MUST NOT contain TAB (U+0009), or CR (U+000D) other than before LF. A space is U+0020 only. Spaces at the end of a line are ignored.
+
+**Blank lines** contain nothing but spaces. **Comment lines** are any spaces, then `#`, then any text. Before parsing, a reader sets both aside. A comment belongs to the next line that is neither blank nor a comment, which may be a block's closing `}`, or to the end of the file if there is none.
+
+**Identifiers.** In the rules below, a letter is any Unicode letter and a digit is any Unicode decimal digit.
+
+```
+node-id  ::= ( letter | digit | "_" ) ( letter | digit | "." | "-" | "_" | "/" | "@" | "+" | "~" | "%" )*
+group-id ::= node-id
+via-id   ::= node-id
+data-id  ::= word ( "-" word )*        word ::= [a-z0-9]+
+```
+
+Identifiers are case-sensitive. Via ids are names, not references.
+
+**Other tokens.**
+
+- `schema-ref` is one or more characters other than space and `,`. If it contains `#`, the part after the last `#` is a type name and MUST NOT be empty.
+- `path` and `snippet` are the two parts of an anchor's text after `at` and its spaces. They are split at the first `|` in that text with a space on each side, and the spaces around that `|` belong to neither part. Neither part may be empty.
+- `text` is the rest of a `known` line after its `|` and spaces. It may be any text, and it MUST NOT be empty.
+
+**Reserved words.** Keywords are recognized only by their position, so any word may be an id except these: no node id or group id is `any` or `group`, and no data id is `any`.
+
+## Grammar
+
+```
+model          ::= ( node | data | group | rule )*
+
+node           ::= node-kind SP node-id ( SP ( "outside" | "planned" ) )? ( EOL | OPEN edge* CLOSE )
+edge           ::= SP edge-kind SP node-id ( SP "planned" )? ( SP "via" SP via-id )? ( COLON data-ids )? EOL
+data           ::= "data" SP data-id ( SP "schema" SP schema-ref )?
+                   ( SP "sensitive" SP level )? ( SP "from" SP data-ids )? EOL
+group          ::= "group" SP group-id ( EOL | OPEN group-item* CLOSE )
+group-item     ::= SP ( "member" SP node-id | "group" SP group-id ) EOL
+rule           ::= "rule" SP "no" SP kinds ( SP "from" SP selectors )? ( SP "to" SP selectors )?
+                   ( SP "carrying" SP data-selectors )? ( SP "except" SP exception )* EOL
+exception      ::= "from" SP selectors ( SP "to" SP selectors )? | "to" SP selectors
+kinds          ::= "edge" | edge-kind ( COMMA edge-kind )*
+selectors      ::= selector ( COMMA selector )*
+selector       ::= "any" SP node-kind | "group" SP group-id | node-id
+data-selectors ::= data-selector ( COMMA data-selector )*
+data-selector  ::= "any" SP level | data-id
+data-ids       ::= data-id ( COMMA data-id )*
+
+evidence       ::= ( node-anchors | group-anchors )*
+node-anchors   ::= node-kind SP node-id OPEN ( SP ( edge-kind SP node-id SP )? anchor EOL )* CLOSE
+group-anchors  ::= "group" SP group-id OPEN ( SP ( "member" SP node-id SP )? anchor EOL )* CLOSE
+anchor         ::= "at" SP path SP "|" SP snippet | "known" SP "|" SP text
+
+node-kind      ::= "service" | "store" | "channel" | "external" | "actor"
+edge-kind      ::= "call" | "read" | "write" | "publish" | "consume"
+level          ::= "secret" | "payment" | "pii"
+OPEN           ::= " "* "{" EOL
+CLOSE          ::= " "* "}" EOL
+COMMA          ::= " "* "," " "*
+COLON          ::= " "* ":" " "*
+SP             ::= " "+
+EOL            ::= LF | CR LF | end of file
+```
+
+## Semantics
+
+Node ids, group ids and data ids are three separate namespaces. A `node`, `data` or `group` production declares the id that follows its keyword. In each namespace, an id MUST NOT be declared twice, and every other node id, group id or data id, in either file, MUST be declared. A `kinds`, `selectors`, `data-selectors` or `data-ids` list MUST NOT repeat an item.
+
+### Nodes
+
+A node is something deployed or used on its own, with no parts the model describes. It has one kind:
+
+| Kind       | What it is                                                         |
+|------------|--------------------------------------------------------------------|
+| `service`  | a workload that runs code                                          |
+| `store`    | a database, cache or shared volume, as code connects to it         |
+| `channel`  | a topic, queue or exchange that code publishes to or consumes from |
+| `external` | a system the product uses but does not build                       |
+| `actor`    | someone who uses the system, such as `user` or `operator`          |
+
+### Outside nodes
+
+A node marked `outside` is not defined in the repository. Examples are another repository's service, a SaaS API and a topic another team owns. An actor MUST NOT be marked `outside`. An outside node MAY start edges, such as the webhooks the repository receives.
+
+### Planned nodes and edges
+
+A node or an edge marked `planned` is not built yet: it describes a change the code will make. A node MUST NOT be both outside and planned. An edge whose source or target is a planned node MUST itself be planned, since an edge can't exist before both its ends do. An edge between two built nodes MAY be planned on its own. Apart from evidence, a planned node or edge meets every other constraint in this specification, rules included, so a planned edge that breaks a rule is a violation.
+
+### Edges and their kinds
+
+An edge is one node acting on another. It is written in the block of the node it starts from, its **source**. The **target** of an edge MUST be a node whose kind fits the edge's kind:
+
+| Edge kind | Target kinds          | Meaning                                    |
+|-----------|-----------------------|--------------------------------------------|
+| `call`    | `service`, `external` | sends a request and gets an answer         |
+| `read`    | `store`               | reads the store without changing it        |
+| `write`   | `store`               | changes the store, and may also read it    |
+| `publish` | `channel`             | sends messages to the channel              |
+| `consume` | `channel`             | receives messages from the channel         |
+
+- A channel MUST NOT start edges, and an edge's target MUST NOT be its source.
+- A node MUST NOT have two edges with the same kind and target.
+- A node MUST NOT have both a `read` and a `write` to the same store.
+
+A consume is written on the consumer, since the consumer's code makes it, even though its messages flow from the channel to the consumer.
+
+### Via
+
+`via <id>` names the forwarding infrastructure an edge goes through, such as an ingress, an API gateway or a load balancer, by its workload id. That infrastructure is not a node, so a via id MUST NOT be the id of a node.
+
+### Data
+
+A data entry names a business entity that edges carry and stores keep. Its id names the business concept (`invoice`), not the message type that carries it.
+
+- `schema <path>` points to the file that defines the entity, such as a proto, OpenAPI, JSON Schema or SQL DDL file, and `<path>#<Name>` also names the type or table. The path follows the rules for an anchor's path, and the file MUST exist as an anchor's file does. Name, when given, MUST appear in the file byte for byte.
+- `sensitive <level>` marks data as `secret` (credentials, keys), `payment` (card or bank details) or `pii` (personal data).
+- `from <ids>` lists the entries this entry is derived from. The `from` relation MUST NOT form a cycle.
+
+Every data entry MUST be carried by at least one edge or named in another entry's `from`.
+
+### Groups
+
+A group is a named set of nodes that the repository states, such as a team, a deployment namespace or a bounded context. A `member` line names a node of the group. A `group` line names a group inside it. The **nodes of a group** are its members plus the nodes of every group inside it, at any depth. A node or a group MAY be in several groups.
+
+- A group MUST NOT list the same member or inner group twice.
+- A group MUST NOT be inside itself, directly or through other groups.
+- A group MUST have at least one node.
+- A node that is a member of a group MUST NOT also be a node of a group inside it.
+
+### Rules
+
+An edge **breaks** a rule when all of these hold:
+
+1. Its kind is matched by the rule's kinds. `edge` matches every kind, and each other kind matches itself, except that `read` also matches `write`, since a write may also read.
+2. Its source is selected by the `from` selectors, if the rule has them.
+3. Its target is selected by the `to` selectors, if the rule has them.
+4. It carries at least one data entry selected by the `carrying` selectors, if the rule has them.
+5. No `except` clause matches it. An `except` clause matches an edge when its `from` part, if any, selects the edge's source and its `to` part, if any, selects the edge's target.
+
+A list of selectors selects what any one of them selects. A node selector selects that node (`checkout`), every node of a kind (`any store`), or the nodes of a group (`group payments`). A data selector selects that entry (`order`) or every entry of a sensitivity (`any pii`). A data entry's `from` plays no part in matching: `any pii` selects only the entries marked `sensitive pii`.
+
+- A rule MUST NOT list both `read` and `write`. A list that matches every kind (`call, read, publish, consume`) MUST be written `edge`.
+- A rule MUST NOT have two `except` clauses with the same `from` and `to` selectors.
+- An edge MUST NOT break a rule.
+
+### Evidence and anchors
+
+An anchor is an `at` line, which points to a line of a file in the repository, or a `known` line, which states in words that the proof exists outside the repository. In an evidence block, a line with only an anchor anchors the node or group itself (its **own** anchors). A line that starts with an edge kind and target anchors that edge of the node (an **edge anchor**), and a line that starts with `member <node>` anchors that node's membership (a **member anchor**).
+
+An `at` anchor **holds** when the working tree has a regular file at exactly its path, matched case-sensitively, where no segment of the path is a symbolic link, and the file contains the snippet byte for byte. Every `at` anchor MUST hold. The text of a `known` anchor is not checked.
+
+- A path MUST be relative to the repository root, use `/` as its separator, and have no empty, `.` or `..` segment. It MUST NOT be inside `wiremap/`, whose files would hold any snippet.
+- A node block's kind MUST be that of its node. A node or group MUST NOT have more than one block.
+- An edge anchor MUST name an edge of that node, by its kind and target. A member anchor MUST name a member of that group.
+- A node that is not outside, not planned and not an actor MUST have one or two anchors of its own. An outside node, a planned node or an actor MUST NOT have any.
+- Every edge that is not planned MUST have one or two anchors. A planned edge MUST NOT have any.
+- Every group MUST have at least one anchor. If it has none of its own, every member that is not planned MUST have at least one member anchor. A planned member MUST NOT have a member anchor.
+- `at` and `known` anchors MAY be mixed for the same node, edge, group or member, and both count towards the numbers above.
+- The same anchor MUST NOT appear twice for the same node, edge, group or member.
+
+`check` does not judge which lines are anchored. A node's first anchor should be the line that defines it. An edge's first anchor should be the line whose removal would remove the edge, such as a client's creation, a listener annotation or an infrastructure resource. Its second, when the target's address or name is written elsewhere (a connection string, a topic name in configuration), should be the line that writes it. A group stated as a whole, by a namespace or an ownership entry, should be anchored by its own `at` lines, and a group whose members a document states one by one, per member. A `known` anchor should be used only when the proof is outside the repository, such as a subscription made in a cloud console, and its text should say where that proof is.
+
+## Canonical form
+
+`wiremap fmt` rewrites each file that parses into its canonical form. On a file that parses but is not in canonical form, `check` names the first line that differs from it.
+
+- Lines end with LF, the last one included. No line ends in a space. Tokens are separated by one space, list items by `, `, an edge's data starts with ` : `, a block opens with ` {`, and ` | ` separates an anchor's path from its snippet and a `known` from its text. A node's `outside` or `planned` comes right after its id, and an edge's `planned` right after its target, before `via`. Block lines are indented by two spaces, and `}` is not indented. Paths, snippets and schema refs are written exactly as read.
+- The model file has up to four sections, in this order: nodes, data, groups, rules. The evidence file has up to two: nodes, then groups. One blank line separates two sections, a section with nothing in it is left out, and there are no other blank lines.
+- A comment line comes just before the line it belongs to, after any blank line that separates sections, and keeps the text after its `#`. It is indented by two spaces inside a block, including one that belongs to the `}`, and is not indented elsewhere.
+- Kinds sort in the order the grammar lists them. Ids and other text sort by Unicode code point, so `Invoicing` comes before `billing`.
+- Every comma-separated list is sorted: kinds by kind, other items by their printed text (`any store`, `checkout`, `group payments`).
+- Nodes sort by kind, then by id. A node with no edges is a bare line, and so is a group with nothing in it, unless its block holds a comment: a model block that holds a comment keeps its braces, so the comment keeps its place. An evidence block is always a block, even with nothing in it.
+- A node's edges sort by kind, then by target.
+- Data entries sort by id.
+- Groups sort by id. In a group block, the `member` lines come first, sorted, then the `group` lines, sorted.
+- A rule's `except` clauses sort by their printed text, and rules sort by their whole line.
+- Evidence node blocks sort like nodes, and group blocks by id. In a node block, the node's own anchors come first, then edge anchors sorted like edges. In a group block, the group's own anchors come first, then member anchors by member id. A `known` anchor sorts with the `at` anchors of the same node, edge, group or member, in written order.
+- Sorting is stable: items with equal keys keep their written order.
+
+## Conformance
+
+A model is **valid** when both files parse under the grammar, meet every MUST and MUST NOT in this specification, and are in canonical form. `wiremap check` reads both files and the repository they describe, reports every violation with its file and, where there is one, its line, and succeeds only for a valid model. When an edge breaks a rule, it reports the rule, the edge and the edge's anchors. `wiremap fmt` changes only layout and order, so it fixes no other violation: `rule no call, read, publish, consume` stays as it is, and `check` reports it.

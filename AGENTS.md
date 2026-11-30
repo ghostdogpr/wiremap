@@ -20,3 +20,7 @@ Tests in both modules use munit.
 
 - Scala 3 code uses braces, never the indentation syntax, because the build compiles with `-no-indent`.
 - Do not call operations that throw on inputs the type allows, such as `.head`, `.get`, `Map#apply`, casts and non-exhaustive matches.
+
+## Docs
+
+- Markdown docs put each paragraph and list item on one line, never hard-wrapped.
