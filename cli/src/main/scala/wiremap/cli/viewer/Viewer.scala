@@ -1,0 +1,225 @@
+package wiremap.cli.viewer
+
+import java.nio.charset.StandardCharsets.UTF_8
+import java.util.Base64
+
+import scala.util.Using
+
+import wiremap.model.*
+
+/**
+  * Exports a model as a self-contained HTML page: the page template, the Geist fonts it uses and the model's data, with both layouts
+  * computed here. The page loads nothing else. Given a base model, the page also shows what changed from it, on a layout of its own that
+  * holds the head and what the head removed, so that nothing moves while the change plays, with edges changed in different ways on lines
+  * of their own. The other tabs keep the head's layout.
+  */
+object Viewer {
+
+  def page(model: Model, evidence: Evidence, base: Option[Model] = None): String =
+    template.replace("/*__FONTS__*/", fonts).replace("/*__DATA__*/null", data(model, evidence, base.map(Wiremap.diff(_, model))).render)
+
+  // The head with what it removed put back: removed nodes with their edges, removed edges on the nodes they start from, and removed nodes
+  // in the head's groups they belonged to. Removed groups are not drawn.
+  private def union(head: Model, diff: ModelDiff): Model = {
+    val gone    = diff.nodes.removed.map(_.id).toSet
+    val extra   = diff.edges.removed.filterNot(e => gone(e.source)).groupMap(_.source)(_.edge)
+    val joining = diff.members.removed.filter(m => gone(m.node)).groupMap(_.group)(_.node)
+    head.copy(
+      nodes = head.nodes.map(n => n.copy(edges = n.edges ++ extra.getOrElse(n.id, Nil))) ++ diff.nodes.removed,
+      groups = head.groups.map(g => g.copy(members = g.members ++ joining.getOrElse(g.id, Nil).map(Member(_, Nil, 0))))
+    )
+  }
+
+  private def data(headModel: Model, evidence: Evidence, diff: Option[ModelDiff]): Json = {
+    val model = diff.fold(headModel)(union(headModel, _))
+
+    // Each item the head adds, removes or changes, by key, with what the base had for a change.
+    def marks[A, K](pick: ModelDiff => Changes[A], key: A => K)(was: A => Json): Map[K, Mark] =
+      diff.fold(Map.empty[K, Mark]) { d =>
+        val c       = pick(d)
+        val changed = c.changed.map(x => key(x.head) -> Mark.Changed(was(x.base)))
+        (c.added.map(key(_) -> Mark.Added) ++ c.removed.map(key(_) -> Mark.Removed) ++ changed).toMap
+      }
+
+    val edgeMarks = marks(_.edges, (e: EdgeOf) => (e.source, e.edge.kind, e.edge.target))(e => Json.Obj(edgeFields(e.edge)))
+    // The head's layout under each mode's key, and with a base, the Change tab's under the key followed by `c`, where edges added, removed
+    // and changed are in sets 1, 2 and 3, apart from the others and from each other.
+    val layouts   = Mode.values.toList.map(mode => mode.key -> Layout.compute(headModel, mode)) ++
+      diff.toList.flatMap(_ =>
+        Mode.values.toList.map(mode => s"${mode.key}c" -> Layout.compute(model, mode, (s, k, t) => edgeMarks.get((s, k, t)).fold(0)(_.ordinal + 1)))
+      )
+    val graph     = Graph(model)
+    val known     = graph.nodes.map(_.id).toSet
+    val anchors   = evidence.nodes.groupBy(_.id)
+    val groupDocs = evidence.groups.groupBy(_.id)
+
+    def proof(anchor: Anchor): Json = anchor.proof match {
+      case Proof.At(path, snippet) => Json.obj("file" -> Json.str(path), "snippet" -> Json.str(snippet))
+      case Proof.Known(text)       => Json.obj("known" -> Json.str(text))
+    }
+
+    // `ch` ("add", "del" or "mod"), and `was` for a change, only when there is a base.
+    def mark[K](key: K, marks: Map[K, Mark]): List[(String, Json)] =
+      if (diff.isEmpty) Nil
+      else
+        marks.get(key) match {
+          case None                    => List("ch" -> Json.Null)
+          case Some(Mark.Added)        => List("ch" -> Json.str("add"))
+          case Some(Mark.Removed)      => List("ch" -> Json.str("del"))
+          case Some(Mark.Changed(was)) => List("ch" -> Json.str("mod"), "was" -> was)
+        }
+
+    val nodeMarks  = marks(_.nodes, (n: Node) => n.id) { n =>
+      Json.obj("kind" -> Json.str(n.kind.keyword), "presence" -> Json.str(presence(n.presence)))
+    }
+    val dataMarks  = marks(_.data, (d: DataEntry) => d.id)(d => Json.Obj(dataFields(d).drop(1)))
+    val groupMarks = marks(_.groups, (g: Group) => g.id) { g =>
+      Json.obj(
+        "members" -> Json.arr(g.members.map(_.node).filter(known).map(_.value).distinct.sorted.map(Json.str)),
+        "groups"  -> Json.arr(g.groups.map(_.group.value).distinct.sorted.map(Json.str))
+      )
+    }
+
+    // One field per layout, under its key: the item as that layout draws it, or null where it doesn't.
+    def drawn[A, K](items: Layout => List[A], key: A => K)(json: A => Json): K => List[(String, Json)] = {
+      val byKey = layouts.map((name, l) => name -> items(l).map(a => key(a) -> a).toMap)
+      k => byKey.map((name, m) => name -> m.get(k).fold(Json.Null)(json))
+    }
+    val nodeAt                                                                                         = drawn(_.nodes, _.id) { p =>
+      Json.obj("x" -> Json.Num(p.center.x), "y" -> Json.Num(p.center.y), "hw" -> Json.Num(p.shape.halfWidth))
+    }
+    val routeAt                                                                                        = drawn(_.edges, r => (r.source, r.kind, r.target))(r => Json.obj("d" -> Json.str(path(r)), "head" -> Json.str(head(r))))
+    val regionAt                                                                                       = drawn(_.regions, _.group) { r =>
+      Json.obj(
+        "box"  -> Json.arr(List(r.box.left, r.box.top, r.box.width, r.box.height).map(Json.Num(_))),
+        "name" -> Json.arr(List(r.name.left, r.name.top + Shapes.NameAscent).map(Json.Num(_)))
+      )
+    }
+
+    val nodes = graph.nodes.map { n =>
+      Json.Obj(
+        List(
+          "id"       -> Json.str(n.id.value),
+          "kind"     -> Json.str(n.kind.keyword),
+          "presence" -> Json.str(presence(n.presence)),
+          "anchors"  -> Json.arr(anchors.getOrElse(n.id, Nil).flatMap(_.own).map(proof))
+        ) ++ nodeAt(n.id) ++ mark(n.id, nodeMarks)
+      )
+    }
+
+    val links = graph.links.map { l =>
+      val source = graph.nodes(l.source).id
+      val target = graph.nodes(l.target).id
+      val key    = (source, l.kind, target)
+      val proofs = anchors.getOrElse(source, Nil).flatMap(_.edges).filter(a => a.kind == l.kind && a.target == target).map(a => proof(a.anchor))
+      Json.Obj(
+        List(
+          "id"   -> Json.str(s"${source.value} ${l.kind.keyword} ${target.value}"),
+          "src"  -> Json.str(source.value),
+          "kind" -> Json.str(l.kind.keyword),
+          "tgt"  -> Json.str(target.value)
+        ) ++ edgeFields(l.edge) ++ List("anchors" -> Json.arr(proofs)) ++ routeAt(key) ++ mark(key, edgeMarks)
+      )
+    }
+
+    val data = (model.data ++ diff.toList.flatMap(_.data.removed)).distinctBy(_.id).sortBy(_.id.value).map { d =>
+      Json.Obj(dataFields(d) ++ mark(d.id, dataMarks))
+    }
+
+    val groups = (model.groups ++ diff.toList.flatMap(_.groups.removed)).distinctBy(_.id).sortBy(_.id.value).map { g =>
+      val docs = groupDocs.getOrElse(g.id, Nil)
+      Json.Obj(
+        List(
+          "id"            -> Json.str(g.id.value),
+          "members"       -> Json.arr(g.members.map(_.node).filter(known).sortBy(_.value).map(m => Json.str(m.value))),
+          "groups"        -> Json.arr(g.groups.map(_.group.value).sorted.map(Json.str)),
+          "nodes"         -> Json.arr(
+            (if (groupMarks.get(g.id).contains(Mark.Removed)) g.members.map(_.node).filter(known).distinct else graph.nodesOf(g.id).toList)
+              .sortBy(_.value)
+              .map(m => Json.str(m.value))
+          ),
+          "anchors"       -> Json.arr(docs.flatMap(_.own).map(proof)),
+          // Pairs of a node and its anchors rather than an object keyed by node, since an id such as `constructor` or `__proto__` is not a
+          // safe key in JavaScript.
+          "memberAnchors" -> Json.arr(
+            docs
+              .flatMap(_.members)
+              .groupBy(_.node)
+              .toList
+              .sortBy(_._1.value)
+              .map((m, as) => Json.arr(List(Json.str(m.value), Json.arr(as.map(a => proof(a.anchor))))))
+          )
+        ) ++ regionAt(g.id) ++ mark(g.id, groupMarks)
+      )
+    }
+
+    // Rules have no id, so the page lists the ones added and removed as the formatter writes them.
+    def rules(rs: List[Rule]): Json = Json.arr(rs.map(r => Json.str(Wiremap.formatRule(r))))
+    val change                      = diff.toList.map { d =>
+      "change" -> Json.obj("rules" -> Json.obj("added" -> rules(d.rules.added), "removed" -> rules(d.rules.removed)))
+    }
+
+    Json.Obj(
+      List(
+        "box"    -> Json.Obj(layouts.map((key, l) => key -> Json.arr(List(Json.Num(l.width), Json.Num(l.height))))),
+        "nodes"  -> Json.arr(nodes),
+        "edges"  -> Json.arr(links),
+        "data"   -> Json.arr(data),
+        "groups" -> Json.arr(groups)
+      ) ++ change
+    )
+  }
+
+  // What the head did to an item. The Change tab's layout puts edges in sets by their ordinal.
+  private enum Mark {
+    case Added, Removed
+    case Changed(was: Json)
+  }
+
+  private def presence(p: Presence): String = p match {
+    case Presence.Built   => "built"
+    case Presence.Outside => "outside"
+    case Presence.Planned => "planned"
+  }
+
+  private def dataFields(d: DataEntry): List[(String, Json)] = List(
+    "id"        -> Json.str(d.id.value),
+    "sensitive" -> d.sensitivity.fold(Json.Null)(s => Json.str(s.keyword)),
+    "schema"    -> d.schema.fold(Json.Null)(s => Json.str(s.path + s.name.fold("")("#" + _))),
+    "from"      -> Json.arr(d.from.map(f => Json.str(f.value)))
+  )
+
+  private def edgeFields(e: Edge): List[(String, Json)] =
+    List("planned" -> Json.Bool(e.planned), "via" -> e.via.fold(Json.Null)(Json.str), "data" -> Json.arr(e.data.map(d => Json.str(d.value))))
+
+  private def point(p: Point): String = s"${Json.number(p.x)},${Json.number(p.y)}"
+
+  private def path(route: Route): String = {
+    val parts = route.path.zipWithIndex.map { (s, i) =>
+      val move = if (i == 0) s"M${point(s.start)} " else ""
+      s match {
+        case Segment.Line(_, to)          => s"${move}L${point(to)}"
+        case Segment.Curve(_, c1, c2, to) => s"${move}C${point(c1)} ${point(c2)} ${point(to)}"
+      }
+    }
+    parts.mkString(" ")
+  }
+
+  private def head(route: Route): String = route.head.map(point).mkString("M", " L", " Z")
+
+  private def resource(name: String): Array[Byte] =
+    Option(getClass.getResourceAsStream(s"/wiremap/viewer/$name"))
+      .map(in => Using.resource(in)(_.readAllBytes()))
+      .getOrElse(throw new IllegalStateException(s"the viewer's resource $name is missing from the build"))
+
+  // Read once; a native image built with --initialize-at-build-time keeps them in its heap.
+  private val template: String = new String(resource("page.html"), UTF_8)
+
+  // The Latin subsets of Geist and Geist Mono, under the SIL Open Font License (OFL.txt next to them).
+  private val fonts: String = List("Geist" -> "geist-latin.woff2", "Geist Mono" -> "geist-mono-latin.woff2")
+    .map { (family, file) =>
+      val data = Base64.getEncoder.encodeToString(resource(file))
+      s"""@font-face { font-family: "$family"; src: url(data:font/woff2;base64,$data) format("woff2"); font-weight: 100 900; font-display: block; }"""
+    }
+    .mkString("\n")
+}

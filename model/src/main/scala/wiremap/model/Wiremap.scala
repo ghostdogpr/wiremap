@@ -9,12 +9,13 @@ import java.nio.file.{Files, Path}
 import scala.jdk.CollectionConverters.*
 import scala.util.{Try, Using}
 
+import wiremap.model.differ.Differ
 import wiremap.model.formatter.Formatter
 import wiremap.model.parser.{Lexer, Parser}
 import wiremap.model.validator.{Repository, Validator}
 
 /**
-  * Parses, formats and validates a model, as `docs/format.md` describes it.
+  * Parses, formats, validates and compares models, as `docs/format.md` describes them.
   */
 object Wiremap {
 
@@ -49,6 +50,10 @@ object Wiremap {
   def formatModel(model: Model): String = Formatter.model(model)
 
   def formatEvidence(evidence: Evidence): String = Formatter.evidence(evidence)
+
+  def formatRule(rule: Rule): String = Formatter.rule(rule)
+
+  def diff(base: Model, head: Model): ModelDiff = Differ(base, head)
 
   // When either file doesn't parse, only its syntax problems are listed, plus whether the other file is in canonical form.
   def validate(root: Path): List[Problem] = {

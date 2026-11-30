@@ -1,0 +1,205 @@
+package wiremap.cli.viewer
+
+class ViewerSuite extends munit.FunSuite {
+
+  private val specPage = Viewer.page(Models.model(Models.specModel), Models.evidence(Models.specEvidence))
+
+  // The page's data: the one JSON value the template's script starts from.
+  private def data(page: String): String = {
+    val start = page.indexOf("const D = ") + "const D = ".length
+    page.slice(start, page.indexOf(";\nconst NS", start))
+  }
+
+  private def str(s: String): String = Json.str(s).render
+
+  test("the page holds every node, edge and group of the model, with both layouts") {
+    val model = Models.model(Models.tangled)
+    val json  = data(Viewer.page(model, Models.evidence("")))
+    model.nodes.foreach(n => assert(json.contains(s""""id":${str(n.id.value)},"kind":"${n.kind.keyword}""""), n.id.value))
+    for {
+      n <- model.nodes
+      e <- n.edges
+    } {
+      val id = s"${n.id.value} ${e.kind.keyword} ${e.target.value}"
+      assert(json.contains(s""""id":${str(id)},"src":${str(n.id.value)},"kind":"${e.kind.keyword}","tgt":${str(e.target.value)}"""), id)
+    }
+    model.groups.foreach(g => assert(json.contains(s""""id":${str(g.id.value)},"members""""), g.id.value))
+    assertEquals("\"h\":\\{\"d\":\"M".r.findAllIn(json).size, model.nodes.map(_.edges.size).sum)
+    assertEquals("\"v\":\\{\"d\":\"M".r.findAllIn(json).size, model.nodes.map(_.edges.size).sum)
+    // A group that overlaps another without holding it is listed but has no region.
+    assert(
+      json.contains(
+        """"id":"overlapping","members":["notifier","search"],"groups":[],"nodes":["notifier","search"],"anchors":[],"memberAnchors":[],"h":null,"v":null}"""
+      )
+    )
+  }
+
+  test("the page loads nothing from outside: two inline scripts, no links, and the fonts embedded") {
+    // One in the head that applies the saved theme before the first paint, and the page's own.
+    assertEquals("<script>".r.findAllIn(specPage).size, 2)
+    assertEquals("<script".r.findAllIn(specPage).size, 2)
+    assert(!specPage.contains("<script src"))
+    assert(!specPage.contains("<link"))
+    assert(!"(?i)(src|href)=\"(https?:)?//".r.findFirstIn(specPage).isDefined)
+    assertEquals("url\\(data:font/woff2;base64,".r.findAllIn(specPage).size, 2)
+    assert(!specPage.contains("/*__"), "a template marker was left")
+  }
+
+  test("the page carries the anchors of nodes, edges and groups") {
+    val json = data(specPage)
+    assert(json.contains(""""id":"checkout","kind":"service","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"checkout:"}]"""))
+    assert(json.contains("""{"known":"subscription billing-orders on order-placed is created by the platform team in the cloud console"}"""))
+    assert(json.contains(""""memberAnchors":[["checkout",[{"file":"docs/teams.md","snippet":"- checkout: run by the orders team"}]]"""))
+    assert(json.contains(""""via":"ingress-nginx""""))
+  }
+
+  test("no text in the model can close the page's script") {
+    val model    = Models.model("service a {\n  call b\n}\nservice b\n")
+    val evidence = Models.evidence("service a {\n  at x.html | </script><script>alert(1)</script>\n  call b at x.html | <!-- -->\n}\n")
+    val page     = Viewer.page(model, evidence)
+    assertEquals("<script".r.findAllIn(page).size, 2)
+    assertEquals("</script>".r.findAllIn(page).size, 2)
+    assert(data(page).contains("\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e"))
+  }
+
+  test("model ids are never keys of the page's objects, since ids such as constructor or __proto__ are not safe ones in JavaScript") {
+    val model    = Models.model("service __proto__\nservice constructor\n\ngroup g {\n  member __proto__\n  member constructor\n}\n")
+    val evidence = Models.evidence("group g {\n  member __proto__ at x.md | proto\n}\n")
+    val json     = data(Viewer.page(model, evidence, Some(model)))
+    assert(!json.contains("\"__proto__\":"), json)
+    assert(!json.contains("\"constructor\":"), json)
+    assert(json.contains(""""memberAnchors":[["__proto__",[{"file":"x.md","snippet":"proto"}]]]"""), json)
+  }
+
+  test("the same model gives the same page") {
+    assertEquals(Viewer.page(Models.model(Models.specModel), Models.evidence(Models.specEvidence)), specPage)
+  }
+
+  test("a model that references undeclared nodes and groups still exports") {
+    val model = Models.model("service a {\n  call ghost\n}\ngroup g {\n  member a\n  member ghost\n  group nowhere\n}\n")
+    val json  = data(Viewer.page(model, Models.evidence("")))
+    assert(json.contains(""""edges":[]"""), json)
+    assert(json.contains(""""id":"g","members":["a"],"groups":["nowhere"],"nodes":["a"]"""), json)
+  }
+
+  private val base = Models.model(
+    """service checkout {
+      |  call payments : order
+      |  read orders-db : order
+      |}
+      |service legacy {
+      |  write orders-db : order
+      |}
+      |service payments
+      |store orders-db
+      |actor user {
+      |  call checkout : order
+      |}
+      |
+      |data order
+      |
+      |group shop {
+      |  member checkout
+      |  member legacy
+      |}
+      |""".stripMargin
+  )
+
+  private val head = Models.model(
+    """service checkout {
+      |  call payments : order, card
+      |  write orders-db : order
+      |}
+      |service fraud {
+      |  call payments : card
+      |}
+      |service payments
+      |store orders-db
+      |actor user {
+      |  call checkout : order
+      |}
+      |
+      |data card sensitive payment
+      |data order sensitive pii
+      |
+      |group shop {
+      |  member checkout
+      |  member fraud
+      |}
+      |
+      |rule no edge from user to any store
+      |""".stripMargin
+  )
+
+  test("with a base whose group names an undeclared node, what the group had leaves that node out") {
+    val before = Models.model("service a\n\ngroup g {\n  member a\n  member ghost\n}\n")
+    val after  = Models.model("service a\nservice b\n\ngroup g {\n  member a\n  member b\n}\n")
+    val json   = data(Viewer.page(after, Models.evidence(""), Some(before)))
+    assert(json.contains(""""ch":"mod","was":{"members":["a"],"groups":[]}"""), json)
+  }
+
+  test("on the Change tab, a read that became a write does not share its line on narrow screens") {
+    val before                     = Models.model("service api {\n  read db\n}\nstore db\n")
+    val after                      = Models.model("service api {\n  write db\n}\nstore db\n")
+    val json                       = data(Viewer.page(after, Models.evidence(""), Some(before)))
+    def path(kind: String): String =
+      s"\"id\":\"api $kind db\",.*?\"vc\":\\{\"d\":\"([^\"]+)\"".r.findFirstMatchIn(json).fold("")(_.group(1))
+    assert(path("read").nonEmpty && path("write").nonEmpty, json)
+    assertNotEquals(path("read"), path("write"))
+  }
+
+  // The positions of nodes, the paths of edges and the regions of groups, in both layouts.
+  private def drawn(json: String): List[String] = "\"[hv]\":\\{[^}]*\\}".r.findAllIn(json).toList
+
+  // The change marked on the item with this id.
+  private def change(json: String, id: String): Option[String] =
+    s"\"id\":\"$id\",.*?\"ch\":\"(\\w+)\"".r.findFirstMatchIn(json).map(_.group(1))
+
+  test("without a base, the page has no change data") {
+    val json = data(Viewer.page(head, Models.evidence("")))
+    assert(!json.contains("\"ch\":"))
+    assert(!json.contains("\"change\":"))
+  }
+
+  test("with a base, nodes, edges, data and groups are marked added, removed or changed, with what the base had") {
+    val json = data(Viewer.page(head, Models.evidence(""), Some(base)))
+    assert(json.contains(""""id":"fraud","kind":"service","presence":"built","anchors":[]"""), json)
+    assertEquals(change(json, "fraud"), Some("add"))
+    assertEquals(change(json, "legacy"), Some("del"))
+    assert(json.contains(""""ch":"mod","was":{"planned":false,"via":null,"data":["order"]}"""), json)
+    assertEquals(change(json, "checkout read orders-db"), Some("del"))
+    assert(json.contains(""""id":"card","sensitive":"payment","schema":null,"from":[],"ch":"add""""), json)
+    assert(
+      json.contains(""""id":"order","sensitive":"pii","schema":null,"from":[],"ch":"mod","was":{"sensitive":null,"schema":null,"from":[]}"""),
+      json
+    )
+    assert(json.contains(""""ch":"mod","was":{"members":["checkout","legacy"],"groups":[]}"""), json)
+    assert(json.contains(""""change":{"rules":{"added":["rule no edge from user to any store"],"removed":[]}}"""), json)
+  }
+
+  test("with a base, the Map and Data tabs keep the head's layout, as without a base") {
+    val alone = drawn(data(Viewer.page(head, Models.evidence(""))))
+    assertEquals(alone.size, 2 * (5 + 4 + 1)) // nodes, edges and the group's region
+    assertEquals(drawn(data(Viewer.page(head, Models.evidence(""), Some(base)))), alone)
+  }
+
+  test("with a base, the Change tab's layout holds the head and what it removed, with the removed nodes in the groups they were in") {
+    val json = data(Viewer.page(head, Models.evidence(""), Some(base)))
+    assert(""""id":"legacy","kind":"service","presence":"built","anchors":\[\],"h":null,"v":null,"hc":\{"x"""".r.findFirstIn(json).isDefined, json)
+    assert(json.contains(""""id":"shop","members":["checkout","fraud","legacy"]"""), json)
+    assertEquals("\"h\":\\{\"d\":\"M".r.findAllIn(json).size, 4)
+    assertEquals("\"hc\":\\{\"d\":\"M".r.findAllIn(json).size, 6)
+  }
+
+  test("on the Change tab, edges of one kind changed in different ways leave a node on lines of their own") {
+    val before                            = Models.model("actor user {\n  call a\n  call b\n}\nservice a\nservice b\nservice c\n\ndata x\n")
+    val after                             = Models.model("actor user {\n  call a\n  call b : x\n  call c\n}\nservice a\nservice b\nservice c\n\ndata x\n")
+    val json                              = data(Viewer.page(after, Models.evidence(""), Some(before)))
+    def starts(key: String): List[String] = List("a", "b", "c").flatMap { t =>
+      s"\"id\":\"user call $t\",.*?\"$key\":\\{\"d\":\"M([^ ]+) ".r.findFirstMatchIn(json).map(_.group(1))
+    }
+    assertEquals(starts("h").size, 3, json)
+    assertEquals(starts("h").distinct.size, 1, json)
+    assertEquals(starts("hc").distinct.size, 3, json)
+  }
+}
