@@ -96,6 +96,37 @@ class DifferSuite extends munit.FunSuite {
     )
   }
 
+  test("a node given a name, renamed or losing its name is changed, and its edges are not") {
+    val named   = shop.replace("store orders-db\n", "store orders-db as OrdersDb\n").replace("service payments\n", "service payments as Payments\n")
+    val renamed = named.replace("as OrdersDb", "as OrdersDB").replace("service payments as Payments\n", "service payments\n")
+    assertEquals(
+      diff(shop, named).nodes.changed.map(c => (c.head.id.value, c.base.name, c.head.name)),
+      List(("payments", None, Some("Payments")), ("orders-db", None, Some("OrdersDb")))
+    )
+    val d       = diff(named, renamed)
+    assertEquals(
+      d.nodes.changed.map(c => (c.head.id.value, c.base.name, c.head.name)),
+      List(("payments", Some("Payments"), None), ("orders-db", Some("OrdersDb"), Some("OrdersDB")))
+    )
+    assert(d.nodes.added.isEmpty && d.nodes.removed.isEmpty && d.edges.isEmpty && d.carried.isEmpty, d)
+  }
+
+  test("a node that gains, changes or loses its tech is changed, and its edges are not") {
+    val built   = shop.replace("store orders-db\n", "store orders-db on postgres\n").replace("service checkout {", "service checkout on scala {")
+    val changed = built.replace("on postgres", "on mysql").replace("service checkout on scala {", "service checkout {")
+    assertEquals(
+      diff(shop, built).nodes.changed.map(c => (c.head.id.value, c.base.tech, c.head.tech)),
+      List(("checkout", None, Some("scala")), ("orders-db", None, Some("postgres")))
+    )
+    val d       = diff(built, changed)
+    assertEquals(
+      d.nodes.changed.map(c => (c.head.id.value, c.base.tech, c.head.tech)),
+      List(("checkout", Some("scala"), None), ("orders-db", Some("postgres"), Some("mysql")))
+    )
+    assert(d.nodes.added.isEmpty && d.nodes.removed.isEmpty && d.edges.isEmpty && d.carried.isEmpty, d)
+    assert(diff(built, built).isEmpty)
+  }
+
   test("edges added and removed, with the edges of a node added or removed whole") {
     val head = shop
       .replace("  write orders-db : order\n", "")

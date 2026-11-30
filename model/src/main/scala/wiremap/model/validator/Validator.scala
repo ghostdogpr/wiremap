@@ -70,9 +70,36 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
       duplicates(model.groups)(_.id, _.line, (g, first) => inModel(g.line, s"group `${g.id.value}` is already declared on line $first"))
 
   private def nodeProblems: List[Problem] =
-    model.nodes.collect {
-      case n if n.kind == NodeKind.Actor && n.presence == Presence.Outside => inModel(n.line, s"actor `${n.id.value}` cannot be outside")
+    model.nodes.flatMap { n =>
+      val outside = if (n.kind == NodeKind.Actor && n.presence == Presence.Outside) List(s"actor `${n.id.value}` cannot be outside") else Nil
+      val tech    = n.tech.flatMap(t => techProblem(n.kind, t, s"${n.kind.keyword} `${n.id.value}` cannot be `on $t`"))
+      (outside ++ n.name.flatMap(nameProblem(n.id, _)) ++ tech).map(inModel(n.line, _))
     }
+
+  // The kinds whose nodes may say what they are built on: the language of a service, the engine of a store or a channel.
+  private def hasTech(kind: NodeKind): Boolean = kind == NodeKind.Service || kind == NodeKind.Store || kind == NodeKind.Channel
+
+  // A tech is one lowercase word with no version, so that `postgres:16` and `postgres:17` are the same, on a kind that may have one;
+  // `subject` says what can't have it.
+  private def techProblem(kind: NodeKind, tech: String, subject: => String): Option[String] =
+    if (!hasTech(kind)) Some(s"$subject; only services, stores and channels have `on`")
+    else if (tech.headOption.exists(c => c >= 'a' && c <= 'z') && tech.forall(c => (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) None
+    else Some(s"`$tech` is not one lowercase word: a lowercase letter, then lowercase letters and digits, with no version")
+
+  // A name is one UpperCamelCase token that spells the id: only its capitals and the id's separators differ.
+  private def nameProblem(id: NodeId, name: String): Option[String] = {
+    val points = name.codePoints().toArray
+    if (!points.headOption.exists(Character.isUpperCase) || !points.forall(Character.isLetterOrDigit))
+      Some(s"the name `$name` is not UpperCamelCase: an uppercase letter, then letters and digits")
+    else {
+      // Compared code point by code point, so that a capital that only folds to the id's letter, such as `K` (the Kelvin sign) for `k`,
+      // doesn't spell it.
+      val spelled = id.value.filterNot(c => c == '-' || c == '_' || c == '.').codePoints().toArray
+      val same    = (n: Int, i: Int) => n == i || n == Character.toUpperCase(i) || n == Character.toLowerCase(i)
+      if (points.length == spelled.length && points.zip(spelled).forall(same(_, _))) None
+      else Some(s"the name `$name` does not spell `${id.value}`: with case ignored, it must equal the id without its `-`, `_` and `.`")
+    }
+  }
 
   private def fits(kind: EdgeKind, target: NodeKind): Boolean = kind match {
     case EdgeKind.Call                       => target == NodeKind.Service || target == NodeKind.External
@@ -94,7 +121,13 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
         else if (target.exists(_.presence == Presence.Planned)) List(at(s"an edge to planned node `${edge.target.value}` must be planned"))
         else Nil
       val channel  = if (source.kind == NodeKind.Channel) List(at(s"channel `${source.id.value}` cannot start edges")) else Nil
-      val self     = if (edge.target == source.id) List(at(s"`${source.id.value}` has an edge to itself")) else Nil
+      val self     =
+        if (edge.target != source.id) Nil
+        else if (edge.kind != EdgeKind.Call)
+          List(at(s"`${source.id.value}` has a ${edge.kind.keyword} edge to itself; only a call may target its own node"))
+        // A call from any other kind but an external to itself already targets a kind that doesn't fit.
+        else if (source.kind == NodeKind.External) List(at(s"external `${source.id.value}` calls itself; only a service may"))
+        else Nil
       val via      = edge.via.filter(v => nodes.contains(NodeId(v))).map(v => at(s"via `$v` is a node")).toList
       val dataRefs = edge.data.flatMap(undeclaredData(_, at)) ++ repeats(edge.data, _.value, at)
       undeclaredNode(edge.target, at) ++ kind ++ planned ++ channel ++ self ++ via ++ dataRefs
@@ -155,9 +188,9 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
     }
 
   private def selects(selector: NodeSelector, id: NodeId): Boolean = selector match {
-    case NodeSelector.Id(x)          => x == id
-    case NodeSelector.OfKind(kind)   => nodes.get(id).exists(_.kind == kind)
-    case NodeSelector.InGroup(group) => groupNodes.get(group).exists(_.contains(id))
+    case NodeSelector.Id(x)              => x == id
+    case NodeSelector.OfKind(kind, tech) => nodes.get(id).exists(n => n.kind == kind && tech.forall(n.tech.contains))
+    case NodeSelector.InGroup(group)     => groupNodes.get(group).exists(_.contains(id))
   }
 
   private def selectsAny(selectors: List[NodeSelector], id: NodeId): Boolean = selectors.exists(selects(_, id))
@@ -185,9 +218,9 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
 
   private def selectorRefs(selectors: List[NodeSelector], at: String => Problem): List[Problem] =
     selectors.flatMap {
-      case NodeSelector.Id(id)         => undeclaredNode(id, at)
-      case NodeSelector.InGroup(group) => undeclaredGroup(group, at)
-      case NodeSelector.OfKind(_)      => Nil
+      case NodeSelector.Id(id)             => undeclaredNode(id, at)
+      case NodeSelector.InGroup(group)     => undeclaredGroup(group, at)
+      case NodeSelector.OfKind(kind, tech) => tech.flatMap(t => techProblem(kind, t, s"`any ${kind.keyword} on $t` selects nothing")).map(at).toList
     } ++ repeats(selectors, Formatter.selector, at)
 
   private def ruleProblems: List[Problem] =
@@ -236,23 +269,33 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
       kinds ++ refs ++ exceptions ++ violations
     }
 
-  private def counted(what: String, anchors: List[Anchor], forbidden: Option[String], missing: => Problem): List[Problem] =
-    forbidden match {
+  // The anchors of a node, a tech or an edge on model line `line`: none when it can't have any, else one or two, never the same one twice.
+  private def counted(what: String, line: Int, anchors: List[Anchor], forbidden: Option[String]): List[Problem] =
+    (forbidden match {
       case Some(reason) => anchors.map(a => inEvidence(a.line, s"$what cannot have anchors: $reason"))
       case None         =>
-        if (anchors.isEmpty) List(missing)
+        if (anchors.isEmpty) List(inModel(line, s"$what has no anchor in $EvidenceFile"))
         else anchors.drop(2).map(a => inEvidence(a.line, s"$what has more than two anchors"))
-    }
+    }) ++ twice(anchors)
 
   private def twice(anchors: List[Anchor]): List[Problem] =
     duplicates(anchors)(_.proof, _.line, (a, first) => inEvidence(a.line, s"the same anchor is already on line $first"))
 
   private def evidenceProblems: List[Problem] = {
     val blocks = evidence.nodes.flatMap { b =>
+      // The block's header, then its tech anchors, which are checked only against a node of the block's kind.
       val header  = nodes.get(b.id) match {
         case None                        => List(inEvidence(b.line, s"undeclared node `${b.id.value}`"))
         case Some(n) if n.kind != b.kind => List(inEvidence(b.line, s"`${b.id.value}` is a ${n.kind.keyword} in the model, not a ${b.kind.keyword}"))
-        case Some(_)                     => Nil
+        case Some(n)                     =>
+          b.tech.flatMap { a =>
+            val at = inEvidence(a.anchor.line, _)
+            n.tech match {
+              case None                   => List(at(s"`${b.id.value}` has no `on` in the model"))
+              case Some(t) if t != a.tech => List(at(s"`${b.id.value}` is on `$t` in the model, not `${a.tech}`"))
+              case Some(_)                => Nil
+            }
+          }
       }
       val anchors = b.edges.flatMap { a =>
         val at = inEvidence(a.anchor.line, _)
@@ -274,18 +317,15 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
         else if (n.presence == Presence.Planned) Some("it is planned")
         else if (n.kind == NodeKind.Actor) Some("it is an actor")
         else None
-      val node      = s"`${n.id.value}`"
-      counted(node, own, forbidden, inModel(n.line, s"$node has no anchor in $EvidenceFile")) ++ twice(own) ++
+      // Only the anchors that repeat the node's tech count. The others, and those of a node with no tech or with one its kind can't have,
+      // are reported on their own.
+      val tech      = n.tech.filter(_ => hasTech(n.kind)).toList.flatMap { t =>
+        counted(s"`${n.id.value} on $t`", n.line, nodeBlocks.getOrElse(n.id, Nil).flatMap(_.tech).filter(_.tech == t).map(_.anchor), forbidden)
+      }
+      counted(s"`${n.id.value}`", n.line, own, forbidden) ++ tech ++
         n.edges.distinctBy(e => (e.kind, e.target)).flatMap { e =>
           val anchors = edgeAnchors.getOrElse((n.id, e.kind, e.target), Nil)
-          val edge    = s"`${Formatter.edge(n.id, e)}`"
-          counted(
-            edge,
-            anchors,
-            Option.when(e.planned)("it is planned"),
-            inModel(e.line, s"$edge has no anchor in $EvidenceFile")
-          ) ++
-            twice(anchors)
+          counted(s"`${Formatter.edge(n.id, e)}`", e.line, anchors, Option.when(e.planned)("it is planned"))
         }
     }
 
@@ -320,7 +360,9 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
   }
 
   private def anchorProblems: List[Problem] = {
-    val anchors = evidence.nodes.flatMap(b => b.own ++ b.edges.map(_.anchor)) ++ evidence.groups.flatMap(b => b.own ++ b.members.map(_.anchor))
+    val anchors = evidence.nodes.flatMap(b => b.own ++ b.tech.map(_.anchor) ++ b.edges.map(_.anchor)) ++ evidence.groups.flatMap(b =>
+      b.own ++ b.members.map(_.anchor)
+    )
     anchors.flatMap {
       case Anchor(Proof.At(path, snippet), _, line) =>
         repository.contains(path, snippet) match {

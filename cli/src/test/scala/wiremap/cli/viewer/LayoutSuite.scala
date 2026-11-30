@@ -269,6 +269,72 @@ class LayoutSuite extends munit.FunSuite {
     }
   }
 
+  test("a named node is sized for its name, which the page shows, not for its id") {
+    val model =
+      Models.model("service workshopmanagementeventhandler as WorkshopManagementEventHandler\nstore workshopmanagementdb as WorkshopManagementDb\n")
+    Mode.values.foreach { mode =>
+      val shapes = Layout.compute(model, mode).nodes.map(p => p.id.value -> p.shape).toMap
+      assertEquals(shapes.get("workshopmanagementeventhandler"), Some(Shapes.of(NodeKind.Service, "WorkshopManagementEventHandler", mode)), mode)
+      assertEquals(shapes.get("workshopmanagementdb"), Some(Shapes.of(NodeKind.Store, "WorkshopManagementDb", mode)), mode)
+      assertNotEquals(shapes.get("workshopmanagementeventhandler"), Some(Shapes.of(NodeKind.Service, "workshopmanagementeventhandler", mode)), mode)
+    }
+  }
+
+  test("a node with a tech is sized for its caption too, which sits in its glyph or on its name's plate, below its name") {
+    val model = Models.model("service a on typescript\nstore b on elasticsearch\nchannel c on rabbitmq\nactor d\n")
+    Mode.values.foreach { mode =>
+      val shapes = Layout.compute(model, mode).nodes.map(p => p.id.value -> p.shape).toMap
+      assertEquals(shapes.get("a"), Some(Shapes.of(NodeKind.Service, "a", mode, caption = Some("typescript"))), mode)
+      List("a" -> NodeKind.Service, "b" -> NodeKind.Store, "c" -> NodeKind.Channel).foreach { (id, kind) =>
+        val bare    = Shapes.of(kind, id, mode)
+        val caption = Shapes.of(kind, id, mode, caption = Some("elasticsearchcluster"))
+        // The caption is wider than the name, so the glyph or the plate grows to hold it, and a plate grows down to hold its line.
+        assert(caption.box.width > bare.box.width, s"$mode $id")
+        if (bare.labels.nonEmpty) assert(caption.labels.forall(l => bare.labels.forall(n => l.bottom > n.bottom + 4)), s"$mode $id")
+        else assertEquals(caption.glyph.height, bare.glyph.height, s"$mode $id")
+      }
+      assertEquals(shapes.get("d"), Some(Shapes.of(NodeKind.Actor, "d", mode)), mode)
+    }
+  }
+
+  // Each node's layer, and its place in that layer, from the positions of the nodes.
+  private def layers(layout: Layout): Map[String, (Int, Int)] = {
+    def along(p: PlacedNode): Double  = if (layout.mode == Mode.Wide) p.center.x else p.center.y
+    def across(p: PlacedNode): Double = if (layout.mode == Mode.Wide) p.center.y else p.center.x
+    layout.nodes
+      .groupBy(p => math.round(along(p)))
+      .toList
+      .sortBy(_._1)
+      .zipWithIndex
+      .flatMap((layer, i) => layer._2.sortBy(across).zipWithIndex.map((p, k) => p.id.value -> (i, k)))
+      .toMap
+  }
+
+  test("a call from a node to itself is a loop on its node, in room of its own, and leaves every node in its layer and place") {
+    val model   = Models.model(Models.tangled)
+    val without = model.copy(nodes = model.nodes.map(n => n.copy(edges = n.edges.filter(_.target != n.id))))
+    Mode.values.foreach { mode =>
+      val layout = Layout.compute(model, mode)
+      val loops  = layout.edges.filter(r => r.source == r.target)
+      assertEquals(loops.map(_.source.value).sorted, List("ledger", "search"), mode)
+      loops.foreach { r =>
+        val node   = layout.nodes.find(_.id == r.source)
+        val points = r.path.flatMap(_.sample(1.0))
+        assert(node.exists(n => r.path.headOption.exists(s => n.glyph.grow(0.5).contains(s.start, 0))), s"$mode ${r.source.value}")
+        assert(node.exists(n => r.head.headOption.exists(tip => n.glyph.grow(0.5).contains(tip, 0))), s"$mode ${r.source.value}")
+        assert(node.exists(n => (points ++ r.head).forall(p => n.box.contains(p, 0.01))), s"$mode ${r.source.value}")
+      }
+      assertEquals(layers(layout), layers(Layout.compute(without, mode)), mode)
+    }
+  }
+
+  test("on narrow screens, a sink with a loop does not sit beside the node that acts on it") {
+    val beside = "service a {\n  call b\n}\nservice b\n"
+    assertEquals(layers(Layout.compute(Models.model(beside), Mode.Narrow)), Map("a" -> (0, 0), "b" -> (0, 1)))
+    val looped = "service a {\n  call b\n}\nservice b {\n  call b\n}\n"
+    assertEquals(layers(Layout.compute(Models.model(looped), Mode.Narrow)), Map("a" -> (0, 0), "b" -> (1, 0)))
+  }
+
   test("groups that share inner groups at many levels lay out at once") {
     // Two groups per level, each holding both below it: walking every path would visit about 2^30 groups.
     val levels = 30

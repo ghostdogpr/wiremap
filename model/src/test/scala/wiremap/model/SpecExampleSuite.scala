@@ -46,12 +46,12 @@ class SpecExampleSuite extends munit.FunSuite {
       "  write invoices-db at services/checkout/main.go | invoices := store.Open(cfg.InvoicesDSN)\n  write orders-db at services/checkout/main.go"
     )
     val files    = Fixture.filesFor(evidence, schemas*)
-    val anchor   = "\n  at services/checkout/main.go | invoices := store.Open(cfg.InvoicesDSN) (wiremap/evidence.txt:16)"
+    val anchor   = "\n  at services/checkout/main.go | invoices := store.Open(cfg.InvoicesDSN) (wiremap/evidence.txt:18)"
     assertEquals(
       Fixture.problems(model, evidence, files*),
       List(
         s"wiremap/model.txt:10: checkout write invoices-db breaks `rule no read from group orders to invoices-db` (line 49)$anchor",
-        s"wiremap/model.txt:10: checkout write invoices-db breaks `rule no write to invoices-db except from group payments` (line 50)$anchor"
+        s"wiremap/model.txt:10: checkout write invoices-db breaks `rule no write to invoices-db except from group payments` (line 51)$anchor"
       )
     )
   }

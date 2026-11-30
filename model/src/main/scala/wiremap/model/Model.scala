@@ -81,6 +81,8 @@ enum Presence {
 final case class Node(
   kind: NodeKind,
   id: NodeId,
+  name: Option[String],
+  tech: Option[String],
   presence: Presence,
   edges: List[Edge],
   comments: List[String],
@@ -166,7 +168,7 @@ enum RuleKinds {
   */
 enum NodeSelector {
   case Id(id: NodeId)
-  case OfKind(kind: NodeKind)
+  case OfKind(kind: NodeKind, tech: Option[String])
   case InGroup(group: GroupId)
 }
 
@@ -198,11 +200,17 @@ final case class NodeEvidence(
   kind: NodeKind,
   id: NodeId,
   own: List[Anchor],
+  tech: List[TechAnchor],
   edges: List[EdgeAnchor],
   comments: List[String],
   closingComments: List[String],
   line: Int
 )
+
+/**
+  * An anchor of what a node is built on.
+  */
+final case class TechAnchor(tech: String, anchor: Anchor)
 
 /**
   * An anchor of an edge, which the edge's kind and target identify within its node's block.

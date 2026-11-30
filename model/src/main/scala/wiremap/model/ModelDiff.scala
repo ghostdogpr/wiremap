@@ -5,7 +5,7 @@ package wiremap.model
   * starts from, its kind and its target, a rule by its clauses. Comments, line numbers and the order of lists are not compared. Added and
   * changed items keep the head's order, removed ones the base's.
   *
-  *   - `nodes`: a node changes when its kind or presence does. Its edges are in `edges`.
+  *   - `nodes`: a node changes when its kind, name, tech (`on`) or presence does. Its edges are in `edges`.
   *   - `edges`: an edge changes when it becomes or stops being planned, or its `via` or the data it carries change.
   *   - `carried`: each data entry an edge carries, including those of edges added or removed whole.
   *   - `data`: a data entry changes when its schema, sensitivity or `from` list does.

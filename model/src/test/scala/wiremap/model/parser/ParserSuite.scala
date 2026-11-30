@@ -16,6 +16,64 @@ class ParserSuite extends munit.FunSuite {
     assertEquals(evidence(looseEvidence), "service checkout {\n  at a.go | x  |  y\n  call b known | in the console\n}\n")
   }
 
+  test("a name comes after `as`, right after the id, and takes any token, whose shape the validator checks") {
+    assertEquals(
+      model("service   ab-c   as   AbC   planned{\n}\nexternal x as x.Y outside\nservice as as As\n"),
+      "service ab-c as AbC planned\nservice as as As\nexternal x as x.Y outside\n"
+    )
+  }
+
+  test("a name is one token, before outside and planned") {
+    assertEquals(errors(Wiremap.parseModel("service a as\n")), List("wiremap/model.txt:1: column 13: expected a space, found the end of the line"))
+    assertEquals(errors(Wiremap.parseModel("service a as {\n}\n")), List("wiremap/model.txt:1: column 14: expected a name, found `{`"))
+    assertEquals(
+      errors(Wiremap.parseModel("service ab as A B\n")),
+      List("wiremap/model.txt:1: column 16: expected `{` or the end of the line, found ` B`")
+    )
+    assertEquals(
+      errors(Wiremap.parseModel("service a planned as A\n")),
+      List("wiremap/model.txt:1: column 18: expected `{` or the end of the line, found ` as A`")
+    )
+  }
+
+  test("a tech comes after `on`, after the name and before outside and planned, and takes any token, whose shape the validator checks") {
+    assertEquals(
+      model("store   db   on   postgres{\n}\nservice cart as Cart on csharp planned\nchannel on on Kafka-3 outside\n"),
+      "service cart as Cart on csharp planned\nstore db on postgres\nchannel on on Kafka-3 outside\n"
+    )
+  }
+
+  test("a tech is one token, after the name and before outside and planned") {
+    assertEquals(errors(Wiremap.parseModel("store a on\n")), List("wiremap/model.txt:1: column 11: expected a space, found the end of the line"))
+    assertEquals(
+      errors(Wiremap.parseModel("store a on postgres:16\n")),
+      List("wiremap/model.txt:1: column 20: expected `{` or a space or the end of the line, found `:16`")
+    )
+    assertEquals(
+      errors(Wiremap.parseModel("service a on go as A\n")),
+      List("wiremap/model.txt:1: column 16: expected `{` or the end of the line, found ` as A`")
+    )
+    assertEquals(
+      errors(Wiremap.parseModel("store a outside on redis\n")),
+      List("wiremap/model.txt:1: column 16: expected `{` or the end of the line, found ` on redis`")
+    )
+  }
+
+  test("a selector takes a tech after its kind, and an evidence block a tech anchor between its own and its edges'") {
+    assertEquals(
+      model("rule no edge from any service on go, any store to any store on redis except from any channel on kafka\n"),
+      "rule no edge from any service on go, any store to any store on redis except from any channel on kafka\n"
+    )
+    assertEquals(
+      evidence("store db {\n  write x at a | b\n  on   postgres   at   compose.yaml   |   image: postgres:16\n  at c | d\n}\n"),
+      "store db {\n  at c | d\n  on postgres at compose.yaml | image: postgres:16\n  write x at a | b\n}\n"
+    )
+    assertEquals(
+      errors(Wiremap.parseEvidence("store db {\n  on postgres\n}\n")),
+      List("wiremap/evidence.txt:2: column 14: expected a space, found the end of the line")
+    )
+  }
+
   test("a via id may be any or group, which no node id may be") {
     val text = "service a {\n  call b via any\n  write c via group\n}\nservice b\nstore c\n"
     assertEquals(model(text), text)
@@ -105,7 +163,7 @@ class ParserSuite extends munit.FunSuite {
         "wiremap/evidence.txt:3: column 9: expected ` | `, found the end of the line",
         "wiremap/evidence.txt:4: column 10: expected a text, found the end of the line",
         "wiremap/evidence.txt:5: column 14: expected ` | `, found the end of the line",
-        "wiremap/evidence.txt:6: column 3: expected `at` or `known` or an edge kind, found `member d at z | s`",
+        "wiremap/evidence.txt:6: column 3: expected `at` or `known` or `on` or an edge kind, found `member d at z | s`",
         "wiremap/evidence.txt:9: column 3: expected `at` or `known` or `member`, found `call c at y | s`"
       )
     )

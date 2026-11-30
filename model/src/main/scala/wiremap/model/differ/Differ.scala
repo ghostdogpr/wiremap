@@ -6,7 +6,7 @@ import wiremap.model.formatter.Formatter
 private[model] object Differ {
 
   def apply(base: Model, head: Model): ModelDiff = ModelDiff(
-    nodes = changes(base.nodes, head.nodes)(_.id)(n => (n.kind, n.presence)),
+    nodes = changes(base.nodes, head.nodes)(_.id)(n => (n.kind, n.name, n.tech, n.presence)),
     edges = changes(edges(base), edges(head))(edgeKey)(e => (e.edge.planned, e.edge.via, e.edge.data.toSet)),
     carried = addedRemoved(carried(base), carried(head))(identity),
     data = changes(base.data, head.data)(_.id)(d => (d.schema, d.sensitivity, d.from.toSet)),

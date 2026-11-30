@@ -36,14 +36,16 @@ object Models {
   lazy val specEvidence: String = block("wiremap/evidence.txt")
 
   // Cycles (a call each way, a service that publishes to and consumes from one channel), a channel with many consumers, nested groups,
-  // an outside node that starts an edge, planned nodes and edges, a node without edges, and long and non-Latin ids.
+  // an outside node that starts an edge, planned nodes and edges, a node without edges, long and non-Latin ids, calls from a node to
+  // itself, on a service in nested groups and on one beside its store, and techs under the names of services, stores and a channel.
   val tangled: String =
     """service accounts {
       |  call ledger : account
       |  read accounts-db : account
       |}
-      |service ledger {
+      |service ledger on scala {
       |  call accounts : account
+      |  call ledger : entry
       |  write ledger-db : entry
       |  publish events : entry
       |  consume events : entry
@@ -56,7 +58,8 @@ object Models {
       |  read ledger-db : entry
       |  consume events : entry
       |}
-      |service search {
+      |service search on go {
+      |  call search : entry
       |  consume events : entry
       |  write search-index : entry
       |}
@@ -64,7 +67,7 @@ object Models {
       |  consume events : entry
       |  call ledger planned : entry
       |}
-      |service archiver planned {
+      |service archiver on python planned {
       |  consume events planned : entry
       |}
       |service gateway {
@@ -72,10 +75,10 @@ object Models {
       |  call ledger : entry
       |}
       |store accounts-db
-      |store ledger-db
+      |store ledger-db on postgres
       |store search-index
-      |store scratch
-      |channel events
+      |store scratch on redis
+      |channel events on kafka
       |external mail.example.com outside
       |external partner-webhooks outside {
       |  call gateway : entry
@@ -135,14 +138,19 @@ object Models {
       val consume  = if (i % 4 == 2) List(s"  consume ${channels(next(channels.size))} : event") else Nil
       val external = if (i % 9 == 4) List(s"  call ${externals(next(externals.size))}") else Nil
       val edges    = ((calls ++ back).distinct.sorted.map(c => s"  call $c : record") ++ external).sorted ++ read ++ write ++ publish ++ consume
-      if (edges.isEmpty) s"service $s" else (s"service $s {" +: edges :+ "}").mkString("\n")
+      val lang     = if (i % 3 == 1) " on scala" else ""
+      if (edges.isEmpty) s"service $s$lang" else (s"service $s$lang {" +: edges :+ "}").mkString("\n")
     }
     val actors                = List("actor user {", "  call svc-00 : record", "  call svc-01 : record", "}", "actor operator {", "  call svc-30", "}")
     val groups                = (0 until 10).map { k =>
       val members = (services.slice(k * 6, k * 6 + 4) ++ stores.slice(k * 2, k * 2 + 1)).sorted
       (s"group team-$k {" +: members.map(m => s"  member $m") :+ "}").mkString("\n")
     } :+ "group platform {\n  group team-0\n  group team-1\n}"
-    (lines ++ stores.map(s => s"store $s") ++ channels.map(c => s"channel $c") ++ externals.map(e => s"external $e outside") ++ actors)
+    // Every other store and channel has a tech.
+    val tech                  = (i: Int, word: String) => if (i % 2 == 0) s" on $word" else ""
+    (lines ++ stores.zipWithIndex.map((s, i) => s"store $s${tech(i, "postgres")}") ++ channels.zipWithIndex.map((c, i) =>
+      s"channel $c${tech(i, "kafka")}"
+    ) ++ externals.map(e => s"external $e outside") ++ actors)
       .mkString("", "\n", "\n\ndata event\ndata record\n\n") + groups.mkString("", "\n", "\n")
   }
 }

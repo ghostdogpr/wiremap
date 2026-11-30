@@ -14,9 +14,18 @@ enum Mode(val key: String) {
   * How a node is drawn, relative to its centre: its glyph, the plates behind the labels drawn outside the glyph, where edges leave
   * and arrive, and the half width of a glyph that grows with its label.
   */
-final case class Shape(glyph: Box, labels: List[Box], in: Point, out: Point, halfWidth: Double) {
+final case class Shape(glyph: Box, labels: List[Box], in: Point, out: Point, halfWidth: Double, loop: List[Segment] = Nil) {
 
-  def box: Box = labels.foldLeft(glyph)(_.union(_)).union(Box.around(in)).union(Box.around(out))
+  // The room the loop takes, arrowhead included: the box of its control points holds the curve.
+  def loopBox: Option[Box] = {
+    val controls = loop.flatMap {
+      case Segment.Line(a, b)          => List(a, b)
+      case Segment.Curve(a, c1, c2, b) => List(a, c1, c2, b)
+    }
+    (controls ++ Layout.arrowhead(loop)).map(Box.around).reduceOption(_.union(_))
+  }
+
+  def box: Box = loopBox.foldLeft(labels.foldLeft(glyph)(_.union(_)).union(Box.around(in)).union(Box.around(out)))(_.union(_))
 }
 
 /**
@@ -30,47 +39,109 @@ object Shapes {
 
   def nameWidth(name: String): Double = Text.mono(name, 10, 0.04) + 2
 
-  def of(kind: NodeKind, label: String, mode: Mode): Shape = mode match {
-    case Mode.Wide   => wide(kind, label)
-    case Mode.Narrow => narrow(kind, label)
+  // A node with a call to itself gets a small loop on a side of its glyph that no other edge uses: the top on wide screens, where edges
+  // leave and arrive on the right and left, and the left on narrow ones, where they arrive at the top and leave below the label, and a
+  // sink beside its host is reached from the left. Only a service may call itself, but the Change tab puts a removed call back on its
+  // node, which may have become another kind, so every kind can draw one.
+  //
+  // A node with a caption shows it in a smaller line under its name: inside the glyph where the name is, the name moving up to make room,
+  // and on the name's plate where the name is outside, the plate growing to hold both lines, so that edges keep off the caption as they
+  // keep off the name.
+  def of(kind: NodeKind, label: String, mode: Mode, caption: Option[String] = None, loop: Boolean = false): Shape = {
+    val shape = mode match {
+      case Mode.Wide   => wide(kind, label, caption)
+      case Mode.Narrow => narrow(kind, label, caption)
+    }
+    if (loop) shape.copy(loop = List(selfLoop(kind, shape, mode))) else shape
+  }
+
+  // Wide: up from the top of the glyph, left of the change badge on a glyph wide enough to hold both, and back down to it, clockwise as the
+  // map flows. Narrow: out of the left side above the centre and back in below it, the way the map flows down. Both ends are on the
+  // outline the page draws, and meet it nearly square, so that the arrowhead points into it.
+  private def selfLoop(kind: NodeKind, shape: Shape, mode: Mode): Segment = {
+    val hw                                   = shape.halfWidth
+    // The height of a circle of radius `r` at `d` from its centre.
+    def circle(r: Double, d: Double): Double = math.sqrt(r * r - d * d)
+    mode match {
+      case Mode.Wide   =>
+        val (a, b)                 = kind match {
+          case NodeKind.Actor   => (-9.0, 9.0)
+          // Left of the hub's top, clear of the change badge on its top right.
+          case NodeKind.Channel => (-8.0, -2.0)
+          case _                => (hw - 46, hw - 28)
+        }
+        def top(x: Double): Double = kind match {
+          case NodeKind.Store   => -15 - 7 * circle(1, x / hw)
+          case NodeKind.Actor   => -circle(22, x)
+          case NodeKind.Channel => -circle(9, x)
+          case _                => shape.glyph.top
+        }
+        Segment.Curve(Point(a, top(a)), Point(a - 2, top(a) - 20), Point(b + 2, top(b) - 20), Point(b, top(b)))
+      case Mode.Narrow =>
+        val y    = if (kind == NodeKind.Channel) 4.0 else 7.0
+        val side = kind match {
+          case NodeKind.External => -16 + 6 * y / 16
+          case NodeKind.Actor    => -circle(16, y)
+          case NodeKind.Channel  => -circle(7.5, y)
+          case _                 => shape.glyph.left
+        }
+        Segment.Curve(Point(side, -y), Point(side - 20, -y - 2), Point(side - 20, y + 2), Point(side, y))
+    }
   }
 
   // Wide: service and external labels sit inside the glyph, which grows to fit them; actor and channel labels sit below.
-  private def wide(kind: NodeKind, label: String): Shape = kind match {
-    case NodeKind.Service  =>
-      val hw = 68.0.max(((31 + Text.sans(label, 12.5) + 12) / 2).ceil)
-      Shape(Box(-hw, -19, hw, 19), Nil, Point(-hw, 0), Point(hw, 0), hw)
-    case NodeKind.External =>
-      val hw = 68.0.max(((31 + Text.sans(label, 12.5) + 16) / 2).ceil)
-      Shape(Box(-hw, -19, hw, 19), Nil, Point(-hw, 0), Point(hw, 0), hw)
-    case NodeKind.Store    =>
-      val hw = 60.0.max((Text.sans(label, 12.5) / 2 + 16).ceil)
-      Shape(Box(-hw, -22, hw, 22), Nil, Point(-hw, 0), Point(hw, 0), hw)
-    case NodeKind.Actor    =>
-      Shape(Box(-22, -22, 22, 22), List(plate(Text.sans(label, 12.5), 0, 40, 12.5)), Point(-22, 0), Point(22, 0), 22)
-    case NodeKind.Channel  =>
-      Shape(Box(-9, -9, 9, 9), List(plate(Text.mono(label, 12, 0), 0, 30, 12)), Point(-10.5, 0), Point(10.5, 0), 9)
+  private def wide(kind: NodeKind, label: String, caption: Option[String]): Shape = {
+    // The font size of the caption under the name, which says what the node is built on, in Geist Mono.
+    val size = 10.0
+    val text = (width: Double) => caption.fold(width)(c => width.max(Text.mono(c, size, 0)))
+    kind match {
+      case NodeKind.Service  =>
+        val hw = 68.0.max(((31 + text(Text.sans(label, 12.5)) + 12) / 2).ceil)
+        Shape(Box(-hw, -19, hw, 19), Nil, Point(-hw, 0), Point(hw, 0), hw)
+      case NodeKind.External =>
+        val hw = 68.0.max(((31 + text(Text.sans(label, 12.5)) + 16) / 2).ceil)
+        Shape(Box(-hw, -19, hw, 19), Nil, Point(-hw, 0), Point(hw, 0), hw)
+      case NodeKind.Store    =>
+        val hw = 60.0.max((text(Text.sans(label, 12.5)) / 2 + 16).ceil)
+        Shape(Box(-hw, -22, hw, 22), Nil, Point(-hw, 0), Point(hw, 0), hw)
+      case NodeKind.Actor    =>
+        val name = plates(plate(Text.sans(label, 12.5), 0, 40, 12.5), caption, 0, 51.5, size, centred = true)
+        Shape(Box(-22, -22, 22, 22), List(name), Point(-22, 0), Point(22, 0), 22)
+      case NodeKind.Channel  =>
+        val name = plates(plate(Text.mono(label, 12, 0), 0, 30, 12), caption, 0, 41.5, size, centred = true)
+        Shape(Box(-9, -9, 9, 9), List(name), Point(-10.5, 0), Point(10.5, 0), 9)
+    }
   }
 
   // Narrow: labels sit below the glyph, except a channel's, which sits to the right of its hub. Edges leave below the label.
-  private def narrow(kind: NodeKind, label: String): Shape = kind match {
-    case NodeKind.Channel =>
-      val width = Text.mono(label, 11, 0)
-      // Far enough from the hub that two edges side by side at the hub stay clear of the label.
-      val name  = plate(width, 16 + width / 2, 4, 11)
-      Shape(Box(-7.5, -7.5, 7.5, 7.5), List(name), Point(0, -9), Point(0, 9), 7.5)
-    case _                =>
-      val glyph = kind match {
-        case NodeKind.Store => Box(-17, -16, 17, 16)
-        case _              => Box(-16, -16, 16, 16)
-      }
-      val name  = plate(Text.sans(label, 11), 0, 30, 11)
-      Shape(glyph, List(name), Point(0, -16), Point(0, name.bottom + 2), glyph.right)
+  private def narrow(kind: NodeKind, label: String, caption: Option[String]): Shape = {
+    val size = 9.5 // the caption's font size
+    kind match {
+      case NodeKind.Channel =>
+        val width = Text.mono(label, 11, 0)
+        // Far enough from the hub that two edges side by side at the hub stay clear of the label. A caption shares the hub's height with it.
+        val name  = plates(plate(width, 16 + width / 2, if (caption.isDefined) -1 else 4, 11), caption, 16, 10, size, centred = false)
+        Shape(Box(-7.5, -7.5, 7.5, 7.5), List(name), Point(0, -9), Point(0, 9), 7.5)
+      case _                =>
+        val glyph = kind match {
+          case NodeKind.Store => Box(-17, -16, 17, 16)
+          case _              => Box(-16, -16, 16, 16)
+        }
+        val name  = plates(plate(Text.sans(label, 11), 0, 30, 11), caption, 0, 41, size, centred = true)
+        Shape(glyph, List(name), Point(0, -16), Point(0, name.bottom + 2), glyph.right)
+    }
   }
 
   // The plate behind a text centred on `x` with its baseline at `y`, as the page sizes it from the text's bounding box.
   private def plate(width: Double, x: Double, y: Double, size: Double): Box =
     Box(x - width / 2 - 4, y - size * Text.Ascent - 1, x + width / 2 + 4, y + size * Text.Descent + 1)
+
+  // One plate behind a name and its caption, if it has one, at baseline `y`: centred on `x`, or starting there.
+  private def plates(name: Box, caption: Option[String], x: Double, y: Double, size: Double, centred: Boolean): Box =
+    caption.fold(name) { c =>
+      val width = Text.mono(c, size, 0)
+      name.union(plate(width, if (centred) x else x + width / 2, y, size))
+    }
 }
 
 /**

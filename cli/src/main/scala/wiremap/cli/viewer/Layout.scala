@@ -17,6 +17,8 @@ final case class PlacedNode(id: NodeId, kind: NodeKind, center: Point, shape: Sh
   def labels: List[Box] = shape.labels.map(_.shift(center))
 
   def box: Box = shape.box.shift(center)
+
+  def loopBox: Option[Box] = shape.loopBox.map(_.shift(center))
 }
 
 /**
@@ -99,11 +101,15 @@ final private[viewer] class Graph(model: Model) {
 
   private val index: Map[NodeId, Int] = nodes.map(_.id).zipWithIndex.toMap
 
-  // The first edge for each pair of ends and kind, as the diff takes it.
-  val links: IndexedSeq[Link] = nodes.zipWithIndex
-    .flatMap((n, s) => n.edges.flatMap(e => index.get(e.target).filter(_ != s).map(t => Link(s, t, e))))
+  // The first edge for each pair of ends and kind, as the diff takes it. Of a node's edges to itself only a call is drawn, as a loop on its
+  // node, which plays no part in placing nodes. Only a service may call itself, but the Change tab puts a removed call back on its node,
+  // which may have become another kind.
+  val edges: IndexedSeq[Link] = nodes.zipWithIndex
+    .flatMap((n, s) => n.edges.flatMap(e => index.get(e.target).filter(t => t != s || e.kind == EdgeKind.Call).map(t => Link(s, t, e))))
     .distinctBy(l => (l.source, l.kind, l.target))
     .sortBy(l => (l.source, l.kind.ordinal, l.target))
+
+  val (loops, links) = edges.partition(l => l.source == l.target)
 
   private val groups = model.groups.distinctBy(_.id).map(g => g.id -> g).toMap
 
@@ -157,7 +163,11 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
   // The set of each link, by index: links in different sets never share a line.
   private val sets: IndexedSeq[Int] = g.links.map(l => apart(g.nodes(l.source).id, l.kind, g.nodes(l.target).id))
 
-  private val shapes: IndexedSeq[Shape] = g.nodes.map(n => Shapes.of(n.kind, n.id.value, mode))
+  private val looped: Set[Int] = g.loops.map(_.source).toSet
+
+  // A node is sized for the text the page shows: its name, or its id when it has none, and the tech under it, if it has one.
+  private val shapes: IndexedSeq[Shape] =
+    g.nodes.zipWithIndex.map((n, v) => Shapes.of(n.kind, n.name.getOrElse(n.id.value), mode, caption = n.tech, loop = looped(v)))
 
   // Space around elements across a layer: two neighbours are at least the sum of their margins apart.
   private val nodeMargin                  = if (wide) 18.0 else 8.0
@@ -284,7 +294,8 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
 
   // Narrow: a sink sits beside a node of its own group that acts on it, in the same layer, with a straight edge between them, when the
   // pair fits a phone's width with room for two levels of groups around it. This keeps groups short. A channel holds none, since its
-  // label is on its right, and any node holds at most one.
+  // label is on its right, and any node holds at most one. A sink with a loop doesn't sit beside, since the edge would reach it through
+  // its loop.
   private val host: IndexedSeq[Option[Int]] =
     if (wide) IndexedSeq.fill(n)(None)
     else {
@@ -294,7 +305,7 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
       val width                           = (v: Int) => shapes(v).box.width
       (0 until n).map { v =>
         val candidates =
-          if (below(v).nonEmpty || g.nodes(v).kind == NodeKind.Actor) Nil
+          if (below(v).nonEmpty || g.nodes(v).kind == NodeKind.Actor || looped(v)) Nil
           else
             above(v).filter { u =>
               !taken(u) && g.nodes(u).kind != NodeKind.Channel && g.deepest(u) == g.deepest(v) && single(u, v) &&
@@ -1217,45 +1228,46 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
       }
     }
 
-    Placed(nodes.toList, routes.toList, regions.toList, conflicts.toSet)
+    val loops = g.loops.map { link =>
+      val path = shapes(link.source).loop.map(_.shift(nodes(link.source).center))
+      Route(g.nodes(link.source).id, link.kind, g.nodes(link.target).id, path, Layout.arrowhead(path))
+    }
+
+    Placed(nodes.toList, (routes ++ loops).toList, regions.toList, conflicts.toSet)
   }
 
-  // Whether a direct curve keeps off every label (but next to its own ends), every other node's glyph and every group name, with a little
-  // more room than the page's constraints ask for. Channel edges, drawn dashed, keep further away.
+  // Whether a direct curve keeps off every label (but next to its own ends), every other node's glyph and loop and every group name, with a
+  // little more room than the page's constraints ask for. Channel edges, drawn dashed, keep further away.
   private def clear(path: List[Segment], link: Link, nodes: IndexedSeq[PlacedNode], regions: IndexedSeq[Region]): Boolean = {
-    val points                  = path.flatMap(_.sample(1.0))
-    val ends                    = List(path.headOption.map(_.start), path.lastOption.map(_.end)).flatten
-    val pad                     = if (g.nodes(link.target).kind == NodeKind.Channel) 6.5 else 2.5
-    def near(p: Point): Boolean = ends.exists(e => math.hypot(p.x - e.x, p.y - e.y) < 5)
+    val points                     = path.flatMap(_.sample(1.0))
+    val ends                       = List(path.headOption.map(_.start), path.lastOption.map(_.end)).flatten
+    val pad                        = if (g.nodes(link.target).kind == NodeKind.Channel) 6.5 else 2.5
+    def near(p: Point): Boolean    = ends.exists(e => math.hypot(p.x - e.x, p.y - e.y) < 5)
+    def crosses(box: Box): Boolean = points.exists(box.contains(_, pad.max(3)))
     nodes.zipWithIndex.forall { (node, v) =>
       val own = v == link.source || v == link.target
       !node.labels
-        .exists(l => points.exists(p => !(own && near(p)) && l.contains(p, pad))) && (own || !points.exists(node.glyph.contains(_, pad.max(3))))
-    } && regions.forall { r =>
-      !points.exists(r.name.contains(_, pad.max(3)))
-    }
+        .exists(l => points.exists(p => !(own && near(p)) && l.contains(p, pad))) &&
+        (own || !crosses(node.glyph) && !node.loopBox.exists(crosses))
+    } && !regions.exists(r => crosses(r.name))
   }
 
   // Moves the drawing to start at the margin, and centres a narrow drawing in the phone's width.
   private def normalize(nodes: List[PlacedNode], routes: List[Route], regions: List[Region]): Layout = {
-    val boxes                            = nodes.map(_.box) ++ regions.map(_.box) ++ routes.flatMap(r => r.path.flatMap(s => List(Box.around(s.start), Box.around(s.end))))
-    val bounds                           = boxes.reduceOption(_.union(_)).getOrElse(Box(0, 0, 0, 0))
-    val width                            = bounds.width + 2 * margin
+    val boxes                 = nodes.map(_.box) ++ regions.map(_.box) ++ routes.flatMap(r => r.path.flatMap(s => List(Box.around(s.start), Box.around(s.end))))
+    val bounds                = boxes.reduceOption(_.union(_)).getOrElse(Box(0, 0, 0, 0))
+    val width                 = bounds.width + 2 * margin
     // The frame is held by weights, not fixed, so a drawing that fits may overshoot it by a rounding error.
-    val fits                             = !wide && width < phoneWidth + 1
-    val extra                            = if (fits) (phoneWidth - width) / 2 else 0.0
-    val by                               = Point(margin - bounds.left + extra, margin - bounds.top)
-    def move(p: Point): Point            = p + by
-    def moveSegment(s: Segment): Segment = s match {
-      case Segment.Line(a, b)          => Segment.Line(move(a), move(b))
-      case Segment.Curve(a, c1, c2, b) => Segment.Curve(move(a), move(c1), move(c2), move(b))
-    }
+    val fits                  = !wide && width < phoneWidth + 1
+    val extra                 = if (fits) (phoneWidth - width) / 2 else 0.0
+    val by                    = Point(margin - bounds.left + extra, margin - bounds.top)
+    def move(p: Point): Point = p + by
     Layout(
       mode,
       if (fits) phoneWidth else width,
       bounds.height + 2 * margin,
       nodes.map(p => p.copy(center = move(p.center))),
-      routes.map(r => r.copy(path = r.path.map(moveSegment), head = r.head.map(move))),
+      routes.map(r => r.copy(path = r.path.map(_.shift(by)), head = r.head.map(move))),
       regions.sortBy(_.group.value).map(r => r.copy(box = r.box.shift(by), name = r.name.shift(by)))
     )
   }

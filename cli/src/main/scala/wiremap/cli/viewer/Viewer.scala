@@ -69,9 +69,7 @@ object Viewer {
           case Some(Mark.Changed(was)) => List("ch" -> Json.str("mod"), "was" -> was)
         }
 
-    val nodeMarks  = marks(_.nodes, (n: Node) => n.id) { n =>
-      Json.obj("kind" -> Json.str(n.kind.keyword), "presence" -> Json.str(presence(n.presence)))
-    }
+    val nodeMarks  = marks(_.nodes, (n: Node) => n.id)(n => Json.Obj(nodeFields(n).drop(1)))
     val dataMarks  = marks(_.data, (d: DataEntry) => d.id)(d => Json.Obj(dataFields(d).drop(1)))
     val groupMarks = marks(_.groups, (g: Group) => g.id) { g =>
       Json.obj(
@@ -98,16 +96,14 @@ object Viewer {
 
     val nodes = graph.nodes.map { n =>
       Json.Obj(
-        List(
-          "id"       -> Json.str(n.id.value),
-          "kind"     -> Json.str(n.kind.keyword),
-          "presence" -> Json.str(presence(n.presence)),
-          "anchors"  -> Json.arr(anchors.getOrElse(n.id, Nil).flatMap(_.own).map(proof))
+        nodeFields(n) ++ List(
+          "anchors"     -> Json.arr(anchors.getOrElse(n.id, Nil).flatMap(_.own).map(proof)),
+          "techAnchors" -> Json.arr(anchors.getOrElse(n.id, Nil).flatMap(_.tech).filter(a => n.tech.contains(a.tech)).map(a => proof(a.anchor)))
         ) ++ nodeAt(n.id) ++ mark(n.id, nodeMarks)
       )
     }
 
-    val links = graph.links.map { l =>
+    val links = graph.edges.map { l =>
       val source = graph.nodes(l.source).id
       val target = graph.nodes(l.target).id
       val key    = (source, l.kind, target)
@@ -181,6 +177,14 @@ object Viewer {
     case Presence.Outside => "outside"
     case Presence.Planned => "planned"
   }
+
+  private def nodeFields(n: Node): List[(String, Json)] = List(
+    "id"       -> Json.str(n.id.value),
+    "kind"     -> Json.str(n.kind.keyword),
+    "name"     -> n.name.fold(Json.Null)(Json.str),
+    "tech"     -> n.tech.fold(Json.Null)(Json.str),
+    "presence" -> Json.str(presence(n.presence))
+  )
 
   private def dataFields(d: DataEntry): List[(String, Json)] = List(
     "id"        -> Json.str(d.id.value),

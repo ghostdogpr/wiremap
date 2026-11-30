@@ -47,7 +47,12 @@ class ViewerSuite extends munit.FunSuite {
 
   test("the page carries the anchors of nodes, edges and groups") {
     val json = data(specPage)
-    assert(json.contains(""""id":"checkout","kind":"service","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"checkout:"}]"""))
+    assert(
+      json.contains(
+        """"id":"checkout","kind":"service","name":null,"tech":"go","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"checkout:"}],""" +
+          """"techAnchors":[{"file":"services/checkout/go.mod","snippet":"go 1.22"}]"""
+      )
+    )
     assert(json.contains("""{"known":"subscription billing-orders on order-placed is created by the platform team in the cloud console"}"""))
     assert(json.contains(""""memberAnchors":[["checkout",[{"file":"docs/teams.md","snippet":"- checkout: run by the orders team"}]]"""))
     assert(json.contains(""""via":"ingress-nginx""""))
@@ -155,6 +160,35 @@ class ViewerSuite extends munit.FunSuite {
   private def change(json: String, id: String): Option[String] =
     s"\"id\":\"$id\",.*?\"ch\":\"(\\w+)\"".r.findFirstMatchIn(json).map(_.group(1))
 
+  test("a node's name is in the page, and a renamed node is marked changed, with the name the base had") {
+    val before = Models.model("service ordersapi as OrdersApi {\n  call paymentsapi\n}\nservice paymentsapi\n")
+    val after  = Models.model("service ordersapi as OrdersAPI {\n  call paymentsapi\n}\nservice paymentsapi as PaymentsApi\n")
+    val json   = data(Viewer.page(after, Models.evidence(""), Some(before)))
+    assert(json.contains(""""id":"ordersapi","kind":"service","name":"OrdersAPI","tech":null,"presence":"built""""), json)
+    assert(json.contains(""""ch":"mod","was":{"kind":"service","name":"OrdersApi","tech":null,"presence":"built"}"""), json)
+    assert(json.contains(""""ch":"mod","was":{"kind":"service","name":null,"tech":null,"presence":"built"}"""), json)
+    assertEquals(change(json, "ordersapi call paymentsapi"), None)
+  }
+
+  test("a node's tech is in the page with its anchors, and a node whose tech changes is marked changed, with the tech the base had") {
+    val before   = Models.model("service orders on scala {\n  write orders-db\n}\nstore orders-db on postgres\nchannel events on kafka outside\n")
+    val after    = Models.model("service orders on scala {\n  write orders-db\n}\nstore orders-db on mysql\nchannel events outside\n")
+    val evidence = Models.evidence("store orders-db {\n  at compose.yaml | db:\n  on mysql at compose.yaml | image: mysql:8\n}\n")
+    val json     = data(Viewer.page(after, evidence, Some(before)))
+    assert(
+      json.contains(
+        """"id":"orders-db","kind":"store","name":null,"tech":"mysql","presence":"built","anchors":[{"file":"compose.yaml","snippet":"db:"}],""" +
+          """"techAnchors":[{"file":"compose.yaml","snippet":"image: mysql:8"}]"""
+      ),
+      json
+    )
+    assert(json.contains(""""id":"orders","kind":"service","name":null,"tech":"scala","presence":"built","anchors":[],"techAnchors":[]"""), json)
+    assertEquals(""""id":"orders",.*?"ch":(null|"\w+")""".r.findFirstMatchIn(json).map(_.group(1)), Some("null"))
+    assertEquals(change(json, "orders-db"), Some("mod"))
+    assert(json.contains(""""ch":"mod","was":{"kind":"store","name":null,"tech":"postgres","presence":"built"}"""), json)
+    assert(json.contains(""""ch":"mod","was":{"kind":"channel","name":null,"tech":"kafka","presence":"outside"}"""), json)
+  }
+
   test("without a base, the page has no change data") {
     val json = data(Viewer.page(head, Models.evidence("")))
     assert(!json.contains("\"ch\":"))
@@ -163,7 +197,7 @@ class ViewerSuite extends munit.FunSuite {
 
   test("with a base, nodes, edges, data and groups are marked added, removed or changed, with what the base had") {
     val json = data(Viewer.page(head, Models.evidence(""), Some(base)))
-    assert(json.contains(""""id":"fraud","kind":"service","presence":"built","anchors":[]"""), json)
+    assert(json.contains(""""id":"fraud","kind":"service","name":null,"tech":null,"presence":"built","anchors":[],"techAnchors":[]"""), json)
     assertEquals(change(json, "fraud"), Some("add"))
     assertEquals(change(json, "legacy"), Some("del"))
     assert(json.contains(""""ch":"mod","was":{"planned":false,"via":null,"data":["order"]}"""), json)
@@ -185,7 +219,12 @@ class ViewerSuite extends munit.FunSuite {
 
   test("with a base, the Change tab's layout holds the head and what it removed, with the removed nodes in the groups they were in") {
     val json = data(Viewer.page(head, Models.evidence(""), Some(base)))
-    assert(""""id":"legacy","kind":"service","presence":"built","anchors":\[\],"h":null,"v":null,"hc":\{"x"""".r.findFirstIn(json).isDefined, json)
+    assert(
+      """"id":"legacy","kind":"service","name":null,"tech":null,"presence":"built","anchors":\[\],"techAnchors":\[\],"h":null,"v":null,"hc":\{"x"""".r
+        .findFirstIn(json)
+        .isDefined,
+      json
+    )
     assert(json.contains(""""id":"shop","members":["checkout","fraud","legacy"]"""), json)
     assertEquals("\"h\":\\{\"d\":\"M".r.findAllIn(json).size, 4)
     assertEquals("\"hc\":\\{\"d\":\"M".r.findAllIn(json).size, 6)
@@ -201,5 +240,40 @@ class ViewerSuite extends munit.FunSuite {
     assertEquals(starts("h").size, 3, json)
     assertEquals(starts("h").distinct.size, 1, json)
     assertEquals(starts("hc").distinct.size, 3, json)
+  }
+
+  test("on the Change tab, a call a service adds to itself is marked added and drawn as its loop, and no node moves") {
+    val before                                        = Models.model("service a {\n  call b\n}\nservice b\n")
+    val after                                         = Models.model("service a {\n  call a\n  call b\n}\nservice b\n")
+    val json                                          = data(Viewer.page(after, Models.evidence(""), Some(before)))
+    def route(key: String): Option[String]            = s"\"id\":\"a call a\",.*?\"$key\":\\{\"d\":\"([^\"]+)\"".r.findFirstMatchIn(json).map(_.group(1))
+    def node(id: String, key: String): Option[String] = s"\"id\":\"$id\",\"kind\".*?\"$key\":(\\{[^}]*\\})".r.findFirstMatchIn(json).map(_.group(1))
+    assertEquals(change(json, "a call a"), Some("add"))
+    assertEquals(change(json, "a call b"), None)
+    // The loop sits on the node, as on the Map, since a call to itself plays no part in placing nodes.
+    List("h", "v").foreach { k =>
+      assert(route(k).nonEmpty, json)
+      assertEquals(route(s"${k}c"), route(k))
+      List("a", "b").foreach { id =>
+        assert(node(id, k).nonEmpty, json)
+        assertEquals(node(id, s"${k}c"), node(id, k))
+      }
+    }
+  }
+
+  test("on the Change tab, a call to itself that a service removed while becoming another kind is still drawn as its loop") {
+    val before = Models.model("service a planned {\n  call a planned\n}\n")
+    List("external a outside", "store a planned", "channel a planned", "actor a").foreach { head =>
+      val json = data(Viewer.page(Models.model(head + "\n"), Models.evidence(""), Some(before)))
+      assertEquals(change(json, "a call a"), Some("del"), head)
+      // A removed edge is drawn only on the Change tab's layouts.
+      List("hc", "vc").foreach(k => assert(s"\"id\":\"a call a\",.*?\"$k\":\\{\"d\":\"M".r.findFirstIn(json).nonEmpty, s"$head: $json"))
+    }
+  }
+
+  test("a node's tech anchors are those that repeat its tech") {
+    val model    = Models.model("store db on mysql\n")
+    val evidence = Models.evidence("store db {\n  at deploy.yaml | db:\n  on mysql known | the console\n  on postgres known | the old console\n}\n")
+    assert(data(Viewer.page(model, evidence)).contains(""""techAnchors":[{"known":"the console"}]"""))
   }
 }

@@ -20,12 +20,12 @@ The key words MUST, MUST NOT and MAY are to be interpreted as described in RFC 2
 `wiremap/model.txt`:
 
 ```
-service billing {
+service billing on go {
   read orders-db : order
   write invoices-db : invoice
   consume order-placed : order
 }
-service checkout {
+service checkout on go {
   call api.pay.example.com : card
   call billing : invoice
   call fraud-check planned : order
@@ -33,12 +33,12 @@ service checkout {
   publish order-placed : order
 }
 service fraud-check planned
-service storefront {
+service storefront on typescript {
   call checkout : cart, customer
 }
-store invoices-db
-store orders-db
-channel order-placed
+store invoices-db on postgres
+store orders-db on postgres
+channel order-placed on pubsub
 external api.pay.example.com outside
 actor user {
   call storefront via ingress-nginx : customer
@@ -68,6 +68,7 @@ rule no call to any external carrying any pii
 rule no edge from storefront to any store
 rule no publish to order-placed except from checkout
 rule no read from group orders to invoices-db
+rule no read to any store on postgres except from any service on go
 rule no write to invoices-db except from group payments
 ```
 
@@ -76,6 +77,7 @@ rule no write to invoices-db except from group payments
 ```
 service billing {
   at deploy/compose.yaml | billing:
+  on go at services/billing/go.mod | go 1.22
   read orders-db at services/billing/main.go | orders := store.Open(cfg.OrdersDSN)
   read orders-db at deploy/billing.env | ORDERS_DSN=postgres://db:5432/orders-db
   write invoices-db at services/billing/main.go | invoices := store.Open(cfg.InvoicesDSN)
@@ -85,6 +87,7 @@ service billing {
 }
 service checkout {
   at deploy/compose.yaml | checkout:
+  on go at services/checkout/go.mod | go 1.22
   call api.pay.example.com at services/checkout/pay.go | pay.NewClient(cfg.PayURL)
   call api.pay.example.com at deploy/checkout.env | PAY_URL=https://api.pay.example.com/v2
   call billing at services/checkout/main.go | billingpb.NewBillingClient(conn)
@@ -95,17 +98,21 @@ service checkout {
 }
 service storefront {
   at deploy/compose.yaml | storefront:
+  on typescript at services/storefront/package.json | "typescript": "^5.4.0"
   call checkout at services/storefront/server.ts | new CheckoutClient(process.env.CHECKOUT_URL)
   call checkout at deploy/storefront.env | CHECKOUT_URL=http://checkout:8080
 }
 store invoices-db {
   at deploy/billing.env | INVOICES_DSN=postgres://db:5432/invoices-db
+  on postgres at deploy/billing.env | INVOICES_DSN=postgres://db:5432/invoices-db
 }
 store orders-db {
   at deploy/billing.env | ORDERS_DSN=postgres://db:5432/orders-db
+  on postgres at deploy/billing.env | ORDERS_DSN=postgres://db:5432/orders-db
 }
 channel order-placed {
   at deploy/topics.tf | name = "order-placed"
+  on pubsub at deploy/topics.tf | resource "google_pubsub_topic" "order_placed" {
 }
 actor user {
   call storefront at deploy/ingress.yaml | service: storefront
@@ -147,6 +154,8 @@ Identifiers are case-sensitive. Via ids are names, not references.
 
 **Other tokens.**
 
+- `name` is one or more characters other than space, `,`, `:` and `{`. [Names](#names) gives the shape it MUST have.
+- `tech` is one or more characters other than space, `,`, `:` and `{`. [Engines and languages](#engines-and-languages) gives the shape it MUST have.
 - `schema-ref` is one or more characters other than space and `,`. If it contains `#`, the part after the last `#` is a type name and MUST NOT be empty.
 - `path` and `snippet` are the two parts of an anchor's text after `at` and its spaces. They are split at the first `|` in that text with a space on each side, and the spaces around that `|` belong to neither part. Neither part may be empty.
 - `text` is the rest of a `known` line after its `|` and spaces. It may be any text, and it MUST NOT be empty.
@@ -158,7 +167,8 @@ Identifiers are case-sensitive. Via ids are names, not references.
 ```
 model          ::= ( node | data | group | rule )*
 
-node           ::= node-kind SP node-id ( SP ( "outside" | "planned" ) )? ( EOL | OPEN edge* CLOSE )
+node           ::= node-kind SP node-id ( SP "as" SP name )? ( SP "on" SP tech )? ( SP ( "outside" | "planned" ) )?
+                   ( EOL | OPEN edge* CLOSE )
 edge           ::= SP edge-kind SP node-id ( SP "planned" )? ( SP "via" SP via-id )? ( COLON data-ids )? EOL
 data           ::= "data" SP data-id ( SP "schema" SP schema-ref )?
                    ( SP "sensitive" SP level )? ( SP "from" SP data-ids )? EOL
@@ -169,13 +179,13 @@ rule           ::= "rule" SP "no" SP kinds ( SP "from" SP selectors )? ( SP "to"
 exception      ::= "from" SP selectors ( SP "to" SP selectors )? | "to" SP selectors
 kinds          ::= "edge" | edge-kind ( COMMA edge-kind )*
 selectors      ::= selector ( COMMA selector )*
-selector       ::= "any" SP node-kind | "group" SP group-id | node-id
+selector       ::= "any" SP node-kind ( SP "on" SP tech )? | "group" SP group-id | node-id
 data-selectors ::= data-selector ( COMMA data-selector )*
 data-selector  ::= "any" SP level | data-id
 data-ids       ::= data-id ( COMMA data-id )*
 
 evidence       ::= ( node-anchors | group-anchors )*
-node-anchors   ::= node-kind SP node-id OPEN ( SP ( edge-kind SP node-id SP )? anchor EOL )* CLOSE
+node-anchors   ::= node-kind SP node-id OPEN ( SP ( "on" SP tech SP | edge-kind SP node-id SP )? anchor EOL )* CLOSE
 group-anchors  ::= "group" SP group-id OPEN ( SP ( "member" SP node-id SP )? anchor EOL )* CLOSE
 anchor         ::= "at" SP path SP "|" SP snippet | "known" SP "|" SP text
 
@@ -206,6 +216,24 @@ A node is something deployed or used on its own, with no parts the model describ
 | `external` | a system the product uses but does not build                       |
 | `actor`    | someone who uses the system, such as `user` or `operator`          |
 
+### Names
+
+`as <Name>` gives a node the name the viewer shows in place of its id, for an id that runs words together, such as `service workshopmanagementeventhandler as WorkshopManagementEventHandler`. The id stays the one the repository uses, so that it can still be found in the code.
+
+- A name MUST be UpperCamelCase: an uppercase letter, then letters and digits only.
+- A name MUST spell its id: with case ignored, it MUST equal the id with the id's `-`, `_` and `.` removed, each of its letters being the id's letter at that place or that letter's uppercase or lowercase. A name can only add capitals, never change the words.
+
+A name is how the node is shown, not a claim about the architecture, so it needs no anchor.
+
+### Engines and languages
+
+`on <tech>` says what a node is built on: the engine of a store or a channel, such as `store orders-db on postgres` or `channel orders on kafka`, or the language of a service, such as `service cartservice as CartService on csharp`. A service's language is the language of its entry point. A framework is never a tech.
+
+- Only a service, a store or a channel MAY have a tech. An external or an actor MUST NOT.
+- A tech MUST be one lowercase word: an ASCII lowercase letter, then ASCII lowercase letters and digits. It names the engine or the language without a version, so a store whose image moves from `postgres:16` to `postgres:17` stays `on postgres`.
+
+A tech is free text of that shape: `check` doesn't know which words name real engines and languages, so `postgres` and `postgresql` are two different techs. Unlike a name, a tech is a claim about the architecture, so it is anchored, by a [tech anchor](#evidence-and-anchors).
+
 ### Outside nodes
 
 A node marked `outside` is not defined in the repository. Examples are another repository's service, a SaaS API and a topic another team owns. An actor MUST NOT be marked `outside`. An outside node MAY start edges, such as the webhooks the repository receives.
@@ -226,7 +254,8 @@ An edge is one node acting on another. It is written in the block of the node it
 | `publish` | `channel`             | sends messages to the channel              |
 | `consume` | `channel`             | receives messages from the channel         |
 
-- A channel MUST NOT start edges, and an edge's target MUST NOT be its source.
+- A channel MUST NOT start edges.
+- An edge's target MUST NOT be its source, except a `call`'s from a service: a service MAY call itself when replicas of it call each other, such as pods that forward a message to the pod that owns it. An external or an actor MUST NOT call itself, since the model does not describe its insides.
 - A node MUST NOT have two edges with the same kind and target.
 - A node MUST NOT have both a `read` and a `write` to the same store.
 
@@ -265,34 +294,36 @@ An edge **breaks** a rule when all of these hold:
 4. It carries at least one data entry selected by the `carrying` selectors, if the rule has them.
 5. No `except` clause matches it. An `except` clause matches an edge when its `from` part, if any, selects the edge's source and its `to` part, if any, selects the edge's target.
 
-A list of selectors selects what any one of them selects. A node selector selects that node (`checkout`), every node of a kind (`any store`), or the nodes of a group (`group payments`). A data selector selects that entry (`order`) or every entry of a sensitivity (`any pii`). A data entry's `from` plays no part in matching: `any pii` selects only the entries marked `sensitive pii`.
+A list of selectors selects what any one of them selects. A node selector selects that node (`checkout`), every node of a kind (`any store`), every node of a kind with a tech (`any store on postgres`), or the nodes of a group (`group payments`). A node with no tech is selected by no selector with a tech. A data selector selects that entry (`order`) or every entry of a sensitivity (`any pii`). A data entry's `from` plays no part in matching: `any pii` selects only the entries marked `sensitive pii`.
 
 - A rule MUST NOT list both `read` and `write`. A list that matches every kind (`call, read, publish, consume`) MUST be written `edge`.
 - A rule MUST NOT have two `except` clauses with the same `from` and `to` selectors.
+- A selector with a tech MUST name the kind `service`, `store` or `channel`, and its tech MUST have the shape of a tech.
 - An edge MUST NOT break a rule.
 
 ### Evidence and anchors
 
-An anchor is an `at` line, which points to a line of a file in the repository, or a `known` line, which states in words that the proof exists outside the repository. In an evidence block, a line with only an anchor anchors the node or group itself (its **own** anchors). A line that starts with an edge kind and target anchors that edge of the node (an **edge anchor**), and a line that starts with `member <node>` anchors that node's membership (a **member anchor**).
+An anchor is an `at` line, which points to a line of a file in the repository, or a `known` line, which states in words that the proof exists outside the repository. In an evidence block, a line with only an anchor anchors the node or group itself (its **own** anchors). A line that starts with `on <tech>` anchors the node's tech (a **tech anchor**), a line that starts with an edge kind and target anchors that edge of the node (an **edge anchor**), and a line that starts with `member <node>` anchors that node's membership (a **member anchor**).
 
 An `at` anchor **holds** when the working tree has a regular file at exactly its path, matched case-sensitively, where no segment of the path is a symbolic link, and the file contains the snippet byte for byte. Every `at` anchor MUST hold. The text of a `known` anchor is not checked.
 
 - A path MUST be relative to the repository root, use `/` as its separator, and have no empty, `.` or `..` segment. It MUST NOT be inside `wiremap/`, whose files would hold any snippet.
 - A node block's kind MUST be that of its node. A node or group MUST NOT have more than one block.
-- An edge anchor MUST name an edge of that node, by its kind and target. A member anchor MUST name a member of that group.
+- A tech anchor MUST repeat its node's tech, so a node with no tech has none. An edge anchor MUST name an edge of that node, by its kind and target. A member anchor MUST name a member of that group.
 - A node that is not outside, not planned and not an actor MUST have one or two anchors of its own. An outside node, a planned node or an actor MUST NOT have any.
+- A node with a tech that is not outside and not planned MUST have one or two tech anchors. An outside or planned node MUST NOT have any.
 - Every edge that is not planned MUST have one or two anchors. A planned edge MUST NOT have any.
 - Every group MUST have at least one anchor. If it has none of its own, every member that is not planned MUST have at least one member anchor. A planned member MUST NOT have a member anchor.
-- `at` and `known` anchors MAY be mixed for the same node, edge, group or member, and both count towards the numbers above.
-- The same anchor MUST NOT appear twice for the same node, edge, group or member.
+- `at` and `known` anchors MAY be mixed for the same node, tech, edge, group or member, and both count towards the numbers above.
+- The same anchor MUST NOT appear twice for the same node, tech, edge, group or member.
 
-`check` does not judge which lines are anchored. A node's first anchor should be the line that defines it. An edge's first anchor should be the line whose removal would remove the edge, such as a client's creation, a listener annotation or an infrastructure resource. Its second, when the target's address or name is written elsewhere (a connection string, a topic name in configuration), should be the line that writes it. A group stated as a whole, by a namespace or an ownership entry, should be anchored by its own `at` lines, and a group whose members a document states one by one, per member. A `known` anchor should be used only when the proof is outside the repository, such as a subscription made in a cloud console, and its text should say where that proof is.
+`check` does not judge which lines are anchored. A node's first anchor should be the line that defines it. A tech's should be the line that names the engine or the language: an image (`image: postgres:16`), the scheme of a connection string (`postgres://`), the client library the code connects with, or for a service the build file that builds it (`build.sbt`, `go.mod`, a `.csproj`, `package.json`). An edge's first anchor should be the line whose removal would remove the edge, such as a client's creation, a listener annotation or an infrastructure resource. Its second, when the target's address or name is written elsewhere (a connection string, a topic name in configuration), should be the line that writes it. A group stated as a whole, by a namespace or an ownership entry, should be anchored by its own `at` lines, and a group whose members a document states one by one, per member. A `known` anchor should be used only when the proof is outside the repository, such as a subscription made in a cloud console, and its text should say where that proof is.
 
 ## Canonical form
 
 `wiremap fmt` rewrites each file that parses into its canonical form. On a file that parses but is not in canonical form, `check` names the first line that differs from it.
 
-- Lines end with LF, the last one included. No line ends in a space. Tokens are separated by one space, list items by `, `, an edge's data starts with ` : `, a block opens with ` {`, and ` | ` separates an anchor's path from its snippet and a `known` from its text. A node's `outside` or `planned` comes right after its id, and an edge's `planned` right after its target, before `via`. Block lines are indented by two spaces, and `}` is not indented. Paths, snippets and schema refs are written exactly as read.
+- Lines end with LF, the last one included. No line ends in a space. Tokens are separated by one space, list items by `, `, an edge's data starts with ` : `, a block opens with ` {`, and ` | ` separates an anchor's path from its snippet and a `known` from its text. A node's `as` and its name come right after its id, then its `on` and its tech, then its `outside` or `planned`, and an edge's `planned` right after its target, before `via`. Block lines are indented by two spaces, and `}` is not indented. Paths, snippets and schema refs are written exactly as read.
 - The model file has up to four sections, in this order: nodes, data, groups, rules. The evidence file has up to two: nodes, then groups. One blank line separates two sections, a section with nothing in it is left out, and there are no other blank lines.
 - A comment line comes just before the line it belongs to, after any blank line that separates sections, and keeps the text after its `#`. It is indented by two spaces inside a block, including one that belongs to the `}`, and is not indented elsewhere.
 - Kinds sort in the order the grammar lists them. Ids and other text sort by Unicode code point, so `Invoicing` comes before `billing`.
@@ -302,7 +333,7 @@ An `at` anchor **holds** when the working tree has a regular file at exactly its
 - Data entries sort by id.
 - Groups sort by id. In a group block, the `member` lines come first, sorted, then the `group` lines, sorted.
 - A rule's `except` clauses sort by their printed text, and rules sort by their whole line.
-- Evidence node blocks sort like nodes, and group blocks by id. In a node block, the node's own anchors come first, then edge anchors sorted like edges. In a group block, the group's own anchors come first, then member anchors by member id. A `known` anchor sorts with the `at` anchors of the same node, edge, group or member, in written order.
+- Evidence node blocks sort like nodes, and group blocks by id. In a node block, the node's own anchors come first, then its tech anchors sorted by tech, then edge anchors sorted like edges. In a group block, the group's own anchors come first, then member anchors by member id. A `known` anchor sorts with the `at` anchors of the same node, tech, edge, group or member, in written order.
 - Sorting is stable: items with equal keys keep their written order.
 
 ## Conformance

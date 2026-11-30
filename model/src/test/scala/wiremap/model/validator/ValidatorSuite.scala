@@ -326,13 +326,138 @@ class ValidatorSuite extends munit.FunSuite {
     )
   }
 
-  test("a channel starts no edges, and no edge targets its source") {
-    val model    = "service a {\n  call a\n  call b : x\n}\nservice b\nchannel c {\n  call b\n}\n\ndata x\n"
-    val evidence = baseEvidence.replace(
-      "  call b at",
-      "  call a at src/a.go | b.New()\n  call b at"
-    ) + "channel c {\n  at deploy.yaml | c:\n  call b at src/a.go | b.New()\n}\n"
-    assertEquals(check(model, evidence), List(m(2, "`a` has an edge to itself"), m(7, "channel `c` cannot start edges")))
+  test("a name spells its id with capitals added and the id's -, _ and . removed, and needs no anchor") {
+    val model    =
+      "service a {\n  call b : x\n}\nservice b\nservice ma-in_v2.x as MaInV2X\nservice ñu as Ñu planned\nexternal pay.api as PayAPI outside\n\ndata x\n"
+    val evidence = baseEvidence + "service ma-in_v2.x {\n  at deploy.yaml | c:\n}\n"
+    assertEquals(check(model, evidence), Nil)
+  }
+
+  test("a name is UpperCamelCase and spells its id") {
+    val externals                          = List("2fa as 2Fa", "ab-c as Ab-c", "abc as aBC", "abc2 as ABC", "abd as Abc", "abde as Abd", "ae as AéE", "kafka as \u212Aafka")
+    val model                              = baseModel.replace("service b\n", "service b\n" + externals.map(n => s"external $n outside\n").mkString)
+    def shape(name: String)                = s"the name `$name` is not UpperCamelCase: an uppercase letter, then letters and digits"
+    def spelling(name: String, id: String) =
+      s"the name `$name` does not spell `$id`: with case ignored, it must equal the id without its `-`, `_` and `.`"
+    assertEquals(
+      check(model, baseEvidence),
+      List(
+        m(5, shape("2Fa")),
+        m(6, shape("Ab-c")),
+        m(7, shape("aBC")),
+        m(8, spelling("ABC", "abc2")),
+        m(9, spelling("Abc", "abd")),
+        m(10, spelling("Abd", "abde")),
+        m(11, spelling("AéE", "ae")),
+        m(12, spelling("\u212Aafka", "kafka"))
+      )
+    )
+  }
+
+  private def techShape(tech: String) = s"`$tech` is not one lowercase word: a lowercase letter, then lowercase letters and digits, with no version"
+
+  test("a tech is one lowercase word, on a service, a store or a channel, and an external or an actor has none") {
+    val model    =
+      "service a {\n  call b : x\n}\nservice b on go\nservice g on c-sharp planned\nservice h on 2go planned\nstore c on Postgres\n" +
+        "channel e on kafka outside\nexternal f on rest outside\nactor u on human\n\ndata x\n"
+    val evidence = baseEvidence.replace("  at deploy.yaml | b:\n", "  at deploy.yaml | b:\n  on go at go.mod | go 1.22\n") +
+      "store c {\n  at deploy.yaml | c:\n  on Postgres at deploy.yaml | c:\n}\n"
+    assertEquals(
+      check(model, evidence, "go.mod" -> "module b\n\ngo 1.22\n"),
+      List(
+        m(5, techShape("c-sharp")),
+        m(6, techShape("2go")),
+        m(7, techShape("Postgres")),
+        m(9, "external `f` cannot be `on rest`; only services, stores and channels have `on`"),
+        m(10, "actor `u` cannot be `on human`; only services, stores and channels have `on`")
+      )
+    )
+  }
+
+  test("a tech has one or two anchors that repeat it, and an outside or planned node's tech has none") {
+    val model    = "service a {\n  call b : x\n}\nservice b on go\nservice c on scala\nservice p on go planned\nstore d\nstore s on redis\n" +
+      "channel o on kafka outside\n\ndata x\n"
+    val evidence =
+      """service a {
+        |  at deploy.yaml | a:
+        |  on go at go.mod | go 1.22
+        |  call b at src/a.go | b.New()
+        |}
+        |service b {
+        |  at deploy.yaml | b:
+        |  on golang at go.mod | go 1.22
+        |}
+        |service c {
+        |  at deploy.yaml | c:
+        |}
+        |service p {
+        |  on go at go.mod | go 1.22
+        |}
+        |store d {
+        |  at deploy.yaml | d:
+        |}
+        |store s {
+        |  known | the cache is in the compose file
+        |  on redis at compose.yaml | image: redis:7
+        |  on redis known | the cache
+        |  on redis at compose.yaml | image: redis
+        |  on redis at compose.yaml | image: redis:7
+        |}
+        |channel o {
+        |  on kafka known | the platform's topic
+        |}
+        |""".stripMargin
+    assertEquals(
+      check(model, evidence, "go.mod" -> "go 1.22\n", "compose.yaml" -> "image: redis:7\n"),
+      List(
+        m(4, "`b on go` has no anchor in wiremap/evidence.txt"),
+        m(5, "`c on scala` has no anchor in wiremap/evidence.txt"),
+        e(3, "`a` has no `on` in the model"),
+        e(8, "`b` is on `go` in the model, not `golang`"),
+        e(14, "`p on go` cannot have anchors: it is planned"),
+        e(23, "`s on redis` has more than two anchors"),
+        e(24, "`s on redis` has more than two anchors"),
+        e(24, "the same anchor is already on line 21"),
+        e(27, "`o on kafka` cannot have anchors: it is outside")
+      )
+    )
+  }
+
+  test("a channel starts no edges, and no edge but a call targets its source") {
+    val model    =
+      "service a {\n  call a\n  call b : x\n}\nservice b\nstore c {\n  write c\n}\nchannel d {\n  call b\n  publish d\n}\n\ndata x\n"
+    val evidence = baseEvidence.replace("  call b at", "  call a at src/a.go | b.New()\n  call b at") +
+      "store c {\n  at deploy.yaml | c:\n  write c at src/a.go | c.New()\n}\n" +
+      "channel d {\n  at deploy.yaml | d:\n  call b at src/a.go | b.New()\n  publish d at src/a.go | d.New()\n}\n"
+    assertEquals(
+      check(model, evidence),
+      List(
+        m(7, "`c` has a write edge to itself; only a call may target its own node"),
+        m(10, "channel `d` cannot start edges"),
+        m(11, "channel `d` cannot start edges"),
+        m(11, "`d` has a publish edge to itself; only a call may target its own node")
+      )
+    )
+  }
+
+  test("only a service calls itself: not an external, and not an actor, which is no call's target") {
+    val model    = "service a {\n  call b : x\n}\nservice b\nexternal e outside {\n  call e\n}\nactor u {\n  call u\n}\n\ndata x\n"
+    val evidence = baseEvidence + "external e {\n  call e known | a webhook\n}\nactor u {\n  call u known | a person\n}\n"
+    assertEquals(
+      check(model, evidence),
+      List(m(6, "external `e` calls itself; only a service may"), m(9, "a call edge cannot target actor `u`"))
+    )
+  }
+
+  test("a call to its own node is anchored, planned and checked against rules like any call") {
+    val model    = "service a {\n  call a : x\n  call b : x\n}\nservice b {\n  call b planned\n}\n\ndata x\n"
+    assertEquals(check(model, baseEvidence), List(m(2, "`a call a` has no anchor in wiremap/evidence.txt")))
+    val anchored = baseEvidence.replace("  call b at", "  call a at src/a.go | b.New()\n  call b at")
+    assertEquals(check(model, anchored), Nil)
+    assertEquals(
+      check(model + "\nrule no call from a to a\n", anchored),
+      List(m(2, "a call a breaks `rule no call from a to a` (line 11)\n  at src/a.go | b.New() (wiremap/evidence.txt:3)"))
+    )
   }
 
   test("a node has one edge per kind and target, and never a read and a write to one store") {
@@ -543,6 +668,34 @@ class ValidatorSuite extends munit.FunSuite {
           "a call api.pay.example.com breaks `rule no edge from a carrying card except to c` (line 23)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
         ),
         m(3, "a call b breaks `rule no call to any service carrying any pii` (line 22)\n  planned, no anchors")
+      )
+    )
+  }
+
+  test("a rule selects services, stores and channels by their tech") {
+    val model    =
+      ruleModel.replace("service a {", "service a on go {").replace("store c\n", "store c on postgres\n").replace("store d\n", "store d on redis\n")
+    val evidence = List("service a" -> "go", "store c" -> "postgres", "store d" -> "redis").foldLeft(ruleEvidence) { case (text, (node, tech)) =>
+      val id = node.split(' ').last
+      text.replace(s"$node {\n  at deploy.yaml | $id:\n", s"$node {\n  at deploy.yaml | $id:\n  on $tech known | the image\n")
+    }
+    val lines    = List(
+      "rule no edge from any service on scala",
+      "rule no edge to any actor on human",
+      "rule no read to any store on postgres except from any service on python",
+      "rule no write to any store on Postgres",
+      "rule no write to any store on redis",
+      "rule no write from any service on go to any store on postgres except to any store on postgres"
+    )
+    assertEquals(
+      check(model + "\n" + lines.sorted.mkString("\n") + "\n", evidence),
+      List(
+        m(
+          4,
+          "a write c breaks `rule no read to any store on postgres except from any service on python` (line 24)\n  at src/a.go | c.New() (wiremap/evidence.txt:5)\n  known | the grant is made by the platform team (wiremap/evidence.txt:6)"
+        ),
+        m(23, "`any actor on human` selects nothing; only services, stores and channels have `on`"),
+        m(26, techShape("Postgres"))
       )
     )
   }

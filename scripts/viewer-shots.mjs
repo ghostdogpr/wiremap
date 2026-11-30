@@ -10,7 +10,7 @@
 // (<name>-desktop-change-{dark,light}.png, <name>-phone-390-change-{dark,light}.png), at its start (<name>-desktop-change-before-dark.png)
 // and halfway (<name>-desktop-change-mid-dark.png). For each shot, it prints the problems the audit finds in the
 // browser: edges through a label, a glyph or a group name (edges may cross a group's region), a group region holding another node or touching another region, a label
-// overflowing its glyph or closer than 16px to the frame, horizontal overflow, external requests and JavaScript errors.
+// or a caption overflowing its glyph or closer than 16px to the frame, horizontal overflow, external requests and JavaScript errors.
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,7 +81,7 @@ const AUDIT = `(() => {
   const shown = g => getComputedStyle(g).display !== 'none';
   const nodes = [...svg.querySelectorAll('.node')].filter(shown).map(g => ({
     id: g.dataset.id, plates: [...g.querySelectorAll('.plate')].map(p => p.getBoundingClientRect()),
-    shape: g.querySelector('.shape, .hubring').getBoundingClientRect(), inner: g.querySelector('text.lbl:not(.out)') }));
+    shape: g.querySelector('.shape, .hubring').getBoundingClientRect(), inner: [...g.querySelectorAll('text.lbl:not(.out), text.cap:not(.out)')] }));
   const inside = (r, x, y, pad) => x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad;
   const hit = (r, o, pad) => r.left - pad < o.right && o.left - pad < r.right && r.top - pad < o.bottom && o.top - pad < r.bottom;
   const holds = (outer, inner) => inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
@@ -111,7 +111,10 @@ const AUDIT = `(() => {
     minMargin = Math.min(minMargin, m);
   }
   if (minMargin < 16 && matchMedia("(max-width: 760px)").matches) problems.push('a label is ' + minMargin.toFixed(1) + 'px from the frame');
-  for (const b of nodes) if (b.inner) { const r = b.inner.getBoundingClientRect(); if (r.left < b.shape.left + 2 || r.right > b.shape.right - 2) problems.push('label overflows ' + b.id); }
+  for (const b of nodes) for (const t of b.inner) {
+    const r = t.getBoundingClientRect();
+    if (r.left < b.shape.left + 2 || r.right > b.shape.right - 2 || r.top < b.shape.top || r.bottom > b.shape.bottom) problems.push((t.classList.contains('cap') ? 'caption' : 'label') + ' overflows ' + b.id);
+  }
   if (document.documentElement.scrollWidth > innerWidth) problems.push('horizontal overflow');
   const external = [...document.querySelectorAll('script[src], link[href], img[src], iframe')].map(x => x.outerHTML.slice(0, 80));
   if (external.length) problems.push('external references: ' + external.join(', '));

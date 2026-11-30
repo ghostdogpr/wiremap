@@ -21,6 +21,7 @@ Tests in both modules use munit.
 - Scala 3 code uses braces, never the indentation syntax, because the build compiles with `-no-indent`.
 - Do not call operations that throw on inputs the type allows, such as `.head`, `.get`, `Map#apply`, casts and non-exhaustive matches.
 - Import names explicitly when they fit on one line; otherwise use a wildcard.
+- Scaladoc goes on types only, with no `@param`: one short sentence on what the type is. Adding a field to a type doesn't extend its Scaladoc.
 
 ## Docs
 

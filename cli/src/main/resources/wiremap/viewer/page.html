@@ -160,6 +160,10 @@ button.chip:hover { border-color: var(--line-2); color: var(--fg); }
 .ph { display: flex; align-items: center; gap: 12px; }
 .ph .glyph { width: 40px; height: 40px; flex: none; border-radius: 11px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); }
 .ph .sub { color: var(--muted); font-family: "Geist Mono", monospace; font-size: 12px; margin-top: 2px; word-break: break-all; }
+/* A node's title takes the panel's width, and its id and kind go on the line below, the kind wrapping under an id too long to share it. */
+.ph .pt { flex: 1; min-width: 0; }
+.ph .pm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
+.ph .pm .sub { margin-top: 0; word-break: normal; overflow-wrap: anywhere; min-width: 0; }
 .kindtag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); white-space: nowrap; }
 .anchor { margin-top: 6px; padding: 7px 9px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); font-family: "Geist Mono", monospace; font-size: 11.5px; line-height: 1.45; min-width: 0; }
 .anchor .f { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
@@ -198,7 +202,7 @@ a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
 .rule { font-family: "Geist Mono", monospace; font-size: 12px; color: var(--fg-2); overflow-wrap: anywhere; }
 .kv { display: grid; grid-template-columns: 92px 1fr; gap: 6px 10px; font-size: 13px; margin: 14px 0 0; }
 .kv dt { color: var(--muted); }
-.kv dd { margin: 0; color: var(--fg-2); word-break: break-word; }
+.kv dd { margin: 0; min-width: 0; color: var(--fg-2); word-break: break-word; }
 .kv dd .dtag { margin: 0 4px 2px 0; }
 .glist { display: flex; flex-direction: column; gap: 8px; }
 .gcard { border: 1px solid color-mix(in srgb, var(--gc) 35%, var(--line)); background: color-mix(in srgb, var(--gc) 6%, var(--node-bg-2)); border-radius: 12px; padding: 9px 12px; }
@@ -224,6 +228,8 @@ a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
 .node .plate { fill: var(--bg-2); opacity: .94; }
 .node .lbl { font-size: 12.5px; font-weight: 500; letter-spacing: -.005em; }
 .node.chan .lbl { fill: var(--c); font-family: "Geist Mono", monospace; font-size: 12px; }
+/* what a node is built on, in a smaller muted line under its name */
+.node .cap { font-family: "Geist Mono", monospace !important; font-size: 10px; fill: var(--muted) !important; }
 .node .hubring { fill: var(--bg); stroke: var(--c); stroke-width: 2; }
 .node .hubdot { fill: var(--c); }
 .node:hover .shape, .node:focus-visible .shape, .node.sel .shape, .node.lit .shape { stroke: var(--c); }
@@ -386,7 +392,8 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 const $ = s => document.querySelector(s);
 const KINDS = ["actor", "service", "store", "channel", "external"];
 const PLURAL = { service: "services", store: "stores", channel: "channels", external: "externals", actor: "actors" };
-const isPipe = e => N.get(e.tgt).kind === "channel";
+// A channel edge, which only a publish or a consume is: the Change tab may put a removed call back on a node that became a channel.
+const isPipe = e => e.kind === "publish" || e.kind === "consume";
 const sensColor = s => `var(--sens-${s || "none"})`;
 const verbIn = e => ({ call: "called by", read: "read by", write: "written by", publish: "published by", consume: "consumed by" })[e.kind];
 const verbOut = e => ({ call: "calls", read: "reads", write: "writes", publish: "publishes", consume: "consumes" })[e.kind];
@@ -451,7 +458,7 @@ function build() {
     const line = el("path", { class: "line", d: geo.d }, g);
     const head = el("path", { class: "head", d: geo.head }, g);
     el("path", { class: "hit", d: geo.d }, g);
-    const tip = el("title", {}, g); tip.textContent = `${e.src} ${verbOut(e)} ${e.tgt}${e.via ? ` via ${e.via}` : ""}`;
+    const tip = el("title", {}, g); tip.textContent = `${shown(N.get(e.src))} ${verbOut(e)} ${shown(N.get(e.tgt))}${e.via ? ` via ${e.via}` : ""}`;
     g.addEventListener("mouseleave", () => view.hoverEdge && view.hoverEdge(null));
     g.addEventListener("click", ev => { ev.stopPropagation(); view.clickEdge && view.clickEdge(e); });
     R.edges.set(e.id, { g, line, head, len: 0 });
@@ -474,11 +481,12 @@ function build() {
 }
 
 function sizePlates() {
-  svg.querySelectorAll(".node text.out").forEach(t => {
-    const p = t.previousElementSibling, b = t.getBBox();
-    if (!p || !p.classList.contains("plate")) return;
-    p.setAttribute("x", (b.x - 4).toFixed(1)); p.setAttribute("y", (b.y - 1).toFixed(1));
-    p.setAttribute("width", (b.width + 8).toFixed(1)); p.setAttribute("height", (b.height + 2).toFixed(1));
+  svg.querySelectorAll(".node rect.plate").forEach(p => {
+    const bs = [...p.parentNode.querySelectorAll("text.out")].map(t => t.getBBox());
+    const x = Math.min(...bs.map(b => b.x)), y = Math.min(...bs.map(b => b.y));
+    const w = Math.max(...bs.map(b => b.x + b.width)) - x, h = Math.max(...bs.map(b => b.y + b.height)) - y;
+    p.setAttribute("x", (x - 4).toFixed(1)); p.setAttribute("y", (y - 1).toFixed(1));
+    p.setAttribute("width", (w + 8).toFixed(1)); p.setAttribute("height", (h + 2).toFixed(1));
   });
 }
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => sizePlates());
@@ -487,8 +495,20 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => size
 function drawNode(n, g) {
   const k = n.kind;
   const ico = (x, y, s = 1) => { const t = el("g", { transform: `translate(${x},${y}) scale(${s})` }, g); t.innerHTML = ICON[k]; };
-  const label = (x, y, anchor = "middle", cls = "lbl") => { const t = el("text", { x, y, class: cls, "text-anchor": anchor }, g); t.textContent = n.id; return t; };
-  const out = t => { const p = el("rect", { class: "plate", rx: 4 }, g); g.insertBefore(p, t); t.classList.add("out"); return t; };
+  // A named node shows its name, and its id on hover. Text takes no pointer events, so the title is on the node: a label is hovered
+  // through its glyph or its plate.
+  if (n.name) el("title", {}, g).textContent = n.id;
+  const label = (x, y, anchor = "middle", cls = "lbl") => { const t = el("text", { x, y, class: cls, "text-anchor": anchor }, g); t.textContent = shown(n); return t; };
+  // What the node is built on, in a line under its name, or nothing.
+  const caption = (x, y, anchor = "middle") => {
+    if (!n.tech) return [];
+    const t = el("text", { x, y, class: "cap", "text-anchor": anchor }, g); t.textContent = n.tech;
+    if (O !== "h") t.style.fontSize = "9.5px";
+    return [t];
+  };
+  // One plate behind a name and its caption, sized to both.
+  const out = (...ts) => { const p = el("rect", { class: "plate", rx: 4 }, g); g.insertBefore(p, ts[0]); ts.forEach(t => t.classList.add("out")); return ts[0]; };
+  const cap = !!n.tech;
   if (O === "h") {
     const hw = n[K].hw;
     if (k === "service" || k === "external") {
@@ -496,29 +516,31 @@ function drawNode(n, g) {
       if (k === "external") el("path", { class: "shape", d: `M${-hw + 10},-19 H${hw - 10} L${hw},0 L${hw - 10},19 H${-hw + 10} L${-hw},0 Z` }, g);
       else el("rect", { class: "shape", x: -hw, y: -19, width: 2 * hw, height: 38, rx: 10 }, g);
       ico(-hw + 18, 0, 1.05);
-      label(-hw + 31, 4.5, "start");
+      label(-hw + 31, cap ? -1 : 4.5, "start");
+      caption(-hw + 31, 11, "start");
     } else if (k === "store") {
       el("rect", { class: "halo", x: -hw + 6, y: -18, width: 2 * hw - 12, height: 36, rx: 12 }, g);
       el("path", { class: "shape", d: `M${-hw},-15 V15 A${hw},7 0 0 0 ${hw},15 V-15` }, g);
       el("ellipse", { class: "shape2", cx: 0, cy: -15, rx: hw, ry: 7 }, g);
-      label(0, 10);
+      label(0, cap ? 4.5 : 10);
+      caption(0, 16.5);
     } else if (k === "actor") {
       el("circle", { class: "halo", r: 20 }, g);
       el("circle", { class: "shape", r: 22 }, g);
       ico(0, 0, 1.45);
-      out(label(0, 40));
+      out(label(0, 40), ...caption(0, 51.5));
     } else if (k === "channel") {
       el("circle", { class: "halo", r: 14 }, g);
       el("circle", { class: "hubring", r: 9 }, g);
       el("circle", { class: "hubdot", r: 3.2 }, g);
-      out(label(0, 30));
+      out(label(0, 30), ...caption(0, 41.5));
     }
   } else {
     if (k === "channel") {
       el("circle", { class: "halo", r: 11 }, g);
       el("circle", { class: "hubring", r: 7.5 }, g);
       el("circle", { class: "hubdot", r: 2.8 }, g);
-      const t = label(16, 4, "start"); t.style.fontSize = "11px"; out(t);
+      const t = label(16, cap ? -1 : 4, "start"); t.style.fontSize = "11px"; out(t, ...caption(16, 10, "start"));
       return;
     }
     if (k === "store") {
@@ -535,7 +557,7 @@ function drawNode(n, g) {
       else el("rect", { class: "shape", x: -16, y: -16, width: 32, height: 32, rx: 9 }, g);
       ico(0, 0, 1.05);
     }
-    const t = label(0, 30); t.style.fontSize = "11px"; out(t);
+    const t = label(0, 30); t.style.fontSize = "11px"; out(t, ...caption(0, 41));
   }
 }
 
@@ -563,7 +585,15 @@ function clearMarks(...cls) {
 }
 // The groups a node belongs to, directly or through a group inside them.
 const groupsOf = id => Head.groups.filter(g => g.nodes.includes(id));
-const nodeName = id => { const n = N.get(id); return `<span class="who k-${n.kind}" data-node="${esc(id)}">${esc(id)}</span>`; };
+// A node's name, which the page shows in place of its id, or its id when it has none.
+const shown = n => n.name || n.id;
+// A long name or id may break where a capital starts a word, rather than anywhere.
+const words = html => html.replace(/(\p{Ll}|\p{Nd})(?=\p{Lu})/gu, "$1<wbr>");
+// A node's name in a tag, with its id on hover.
+const named = (n, tag = "b", attrs = "") => `<${tag}${attrs}${n.name ? ` title="${esc(n.id)}"` : ""}>${esc(shown(n))}</${tag}>`;
+// What a node's tech is: a service's language, or the engine of a store or a channel.
+const techWord = n => n.kind === "service" ? "language" : "engine";
+const nodeName = id => { const n = N.get(id); return named(n, "span", ` class="who k-${n.kind}" data-node="${esc(id)}"`); };
 // A data tag opens the Data tab on its entry, unless the head no longer has the entry.
 const dataTag = (d, cls = "") => {
   const x = (view === views.change ? DM : HDM).get(d), title = esc(x && x.sensitive ? `${d}: ${x.sensitive}` : d), style = `--c:${sensColor(x && x.sensitive)}`;
@@ -663,15 +693,18 @@ views.map = {
     wirePanel($("#panel"));
   },
   detail(n, es) {
-    const out = es.filter(e => e.src === n.id), inc = es.filter(e => e.tgt === n.id);
+    // A call to itself, drawn as a loop on the node, is listed once, with the outgoing edges.
+    const out = es.filter(e => e.src === n.id), inc = es.filter(e => e.tgt === n.id && e.src !== n.id);
     const data = [...new Set(es.flatMap(e => e.data))].sort();
     const groups = groupsOf(n.id);
     const tag = `${n.kind}${n.presence === "built" ? "" : ` · ${n.presence}`}`;
     const declared = n.anchors.length ? n.anchors.map(anchorHtml).join("")
       : `<p class="hint">${n.kind === "actor" ? "An actor: someone who uses the system, with no declaration in the repository." : n.presence === "planned" ? "Planned: not built yet." : "Outside the repository: no declaration."}</p>`;
     const list = (title, xs) => xs.length ? `<h3>${title} <span class="n">${xs.length}</span></h3><div class="elist">${xs.map(e => edgeItem(e, n.id)).join("")}</div>` : "";
+    const tech = n.tech ? `<dl class="kv"><dt>${techWord(n)}</dt><dd><span class="mono">${esc(n.tech)}</span>${n.techAnchors.map(anchorHtml).join("")}</dd></dl>` : "";
     $("#panel").innerHTML = `
-      <div class="ph k-${n.kind}"><div class="glyph">${iconSvg(n.kind, 22)}</div><div style="min-width:0"><h2>${esc(n.id)}</h2></div><div class="spacer"></div><span class="kindtag k-${n.kind}">${tag}</span></div>
+      <div class="ph k-${n.kind}"><div class="glyph">${iconSvg(n.kind, 22)}</div><div class="pt"><h2>${words(esc(shown(n)))}</h2><div class="pm">${n.name ? `<span class="sub">${esc(n.id)}</span>` : ""}<span class="kindtag k-${n.kind}">${tag}</span></div></div></div>
+      ${tech}
       ${groups.length ? `<h3>${groups.length === 1 ? "Group" : "Groups"}</h3><div class="glist">${groups.map(g => groupCard(g, n.id)).join("")}</div>` : ""}
       <h3>Declared in</h3>${declared}
       ${n.kind === "channel" ? list("Publishers and consumers", [...inc.filter(e => e.kind === "publish"), ...inc.filter(e => e.kind !== "publish")]) : list("Outgoing", out) + list("Incoming", inc)}
@@ -748,7 +781,7 @@ views.change = {
     edges.add.forEach(e => { const r = R.edges.get(e.id); if (!r.len) r.len = r.line.getTotalLength(); });
 
     // the sentence
-    const names = ns => { const ids = ns.map(n => `<b>${esc(n.id)}</b>`); return ids.length < 3 ? ids.join(" and ") : `${ids.slice(0, -1).join(", ")} and ${ids[ids.length - 1]}`; };
+    const names = ns => { const ids = ns.map(n => named(n)); return ids.length < 3 ? ids.join(" and ") : `${ids.slice(0, -1).join(", ")} and ${ids[ids.length - 1]}`; };
     const byKind = ns => KINDS.map(k => ns.filter(n => n.kind === k)).filter(x => x.length).map(x => `${x.length === 1 ? x[0].kind : PLURAL[x[0].kind]} ${names(x)}`).join(", ");
     const parts = [];
     if (nodes.add.length) parts.push(`adds ${byKind(nodes.add)}`);
@@ -778,12 +811,20 @@ views.change = {
     const badge = op => `<span class="badge ${op}">${cls[op]}</span>`;
     const arrow = (a, b) => `${esc(a)} → ${esc(b)}`;
     const nodeRow = (n, op) => {
-      const name = op === "del" ? `<span class="k-${n.kind}">${esc(n.id)}</span>` : nodeName(n.id);
-      const was = op === "mod" ? [n.was.kind !== n.kind && arrow(n.was.kind, n.kind), n.was.presence !== n.presence && arrow(n.was.presence, n.presence)].filter(Boolean).join(", ") : n.kind;
-      return `<div class="eitem" style="--c:var(--${op})"><div class="erow">${badge(op)}${iconSvg(n.kind, 15)}${name}<span class="via">${was}</span></div>${op === "add" && n.anchors.length ? `<div class="anchors">${n.anchors.map(anchorHtml).join("")}</div>` : ""}</div>`;
+      const name = op === "del" ? named(n, "span", ` class="k-${n.kind}"`) : nodeName(n.id);
+      const was = op === "mod" ? [n.was.kind !== n.kind && arrow(n.was.kind, n.kind), n.was.presence !== n.presence && arrow(n.was.presence, n.presence)].filter(Boolean).join(", ") : `${n.kind}${n.tech ? ` on ${esc(n.tech)}` : ""}`;
+      const from = (a, b) => `${a ? `<b>${esc(a)}</b>` : "none"} → ${b ? `<b>${esc(b)}</b>` : "none"}`;
+      const renamed = op === "mod" && n.was.name !== n.name ? `<div class="note">name ${from(n.was.name, n.name)}</div>` : "";
+      const retech = op === "mod" && n.was.tech !== n.tech;
+      // A tech is a language or an engine as the kind of its side says, so a change across kinds names both.
+      const across = retech && n.was.tech && n.tech && techWord(n.was) !== techWord(n);
+      const techNote = !retech ? "" : `<div class="note">${across ? `${techWord(n.was)} <b>${esc(n.was.tech)}</b> → ${techWord(n)} <b>${esc(n.tech)}</b>` : `${techWord(n.tech ? n : n.was)} ${from(n.was.tech, n.tech)}`}</div>`;
+      // An added node shows the anchors that declare it, and a node whose tech changed those of its new tech.
+      const anchors = [...(op === "add" ? n.anchors : []), ...(op === "add" || retech ? n.techAnchors : [])];
+      return `<div class="eitem" style="--c:var(--${op})"><div class="erow">${badge(op)}${iconSvg(n.kind, 15)}${name}${was ? `<span class="via">${was}</span>` : ""}</div>${renamed}${techNote}${anchors.length ? `<div class="anchors">${anchors.map(anchorHtml).join("")}</div>` : ""}</div>`;
     };
     const edgeRow = (e, op) => {
-      const lead = `${op === "del" && !live(N.get(e.src)) ? esc(e.src) : nodeName(e.src)}<span class="arrow">→</span>`;
+      const lead = `${op === "del" && !live(N.get(e.src)) ? named(N.get(e.src), "span") : nodeName(e.src)}<span class="arrow">→</span>`;
       if (op !== "mod") return edgeItem(e, e.src, { lead, badge: badge(op), anchors: op === "add" });
       const was = new Set(e.was.data), now = new Set(e.data);
       const tags = [...e.data.map(d => dataTag(d, was.has(d) ? "" : "gain")), ...e.was.data.filter(d => !now.has(d)).map(d => dataTag(d, "lose"))];
@@ -801,7 +842,7 @@ views.change = {
       if (op !== "del") g = { ...g, members: g.members.filter(m => live(N.get(m))) }; // the layout puts removed nodes back in their groups
       const joined = op === "mod" ? g.members.filter(m => !g.was.members.includes(m)) : [], left = op === "mod" ? g.was.members.filter(m => !g.members.includes(m)) : [];
       const inner = op === "mod" ? [...g.groups.filter(x => !g.was.groups.includes(x)).map(x => `now holds group <b>${esc(x)}</b>`), ...g.was.groups.filter(x => !g.groups.includes(x)).map(x => `no longer holds group <b>${esc(x)}</b>`)] : [];
-      const who = id => live(N.get(id)) ? nodeName(id) : `<b>${esc(id)}</b>`;
+      const who = id => live(N.get(id)) ? nodeName(id) : named(N.get(id));
       const notes = [joined.length && `joined: ${joined.map(who).join(", ")}`, left.length && `left: ${left.map(who).join(", ")}`, ...inner,
         op !== "mod" && g.members.length && `${op === "add" ? "members" : "had"}: ${g.members.map(who).join(", ")}`].filter(Boolean);
       return `<div class="eitem" style="--c:var(--${op})"><div class="erow">${badge(op)}<span class="mono">${esc(g.id)}</span></div>${notes.length ? `<div class="note">${notes.join("<br>")}</div>` : ""}</div>`;

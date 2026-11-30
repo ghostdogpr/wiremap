@@ -15,12 +15,15 @@ private[model] object Parser {
   type ModelElement    = Node | DataEntry | Group | Rule
   type EvidenceElement = NodeEvidence | GroupEvidence
 
+  // A line of a node's evidence block.
+  private type NodeAnchor = Anchor | TechAnchor | EdgeAnchor
+
   def modelTop(line: Line): Either[String, Top[ModelElement]]       = run(line, modelTopLine(line)(using _))
   def evidenceTop(line: Line): Either[String, Top[EvidenceElement]] = run(line, evidenceTopLine(line)(using _))
 
   private def edge(line: Line): Either[String, Edge]                                = run(line, edgeLine(line)(using _))
   private def groupItem(line: Line): Either[String, Either[Member, InnerGroup]]     = run(line, groupItemLine(line)(using _))
-  private def nodeAnchor(line: Line): Either[String, Either[Anchor, EdgeAnchor]]    = run(line, nodeAnchorLine(line)(using _))
+  private def nodeAnchor(line: Line): Either[String, NodeAnchor]                    = run(line, nodeAnchorLine(line)(using _))
   private def groupAnchor(line: Line): Either[String, Either[Anchor, MemberAnchor]] = run(line, groupAnchorLine(line)(using _))
 
   private def opening[I, E](opens: Option[?], item: Line => Either[String, I])(build: (List[I], List[String]) => E): Top[E] =
@@ -63,6 +66,10 @@ private[model] object Parser {
   private def viaId[$: P]: P[String]    = P(token.filter(hasIdShape)).opaque("a via id")
   private def dataId[$: P]: P[DataId]   = P(token.filter(isDataId).map(DataId(_))).opaque("a data id")
 
+  // Any token: the validator checks a name's shape and spelling, and a tech's shape, which the parser can't explain.
+  private def name[$: P]: P[String] = P(token).opaque("a name")
+  private def tech[$: P]: P[String] = P(token).opaque("a tech")
+
   private def keywordOf[$: P, A](values: Array[A], keyword: A => String, label: String): P[A] =
     P(token.flatMapX { t =>
       values.find(v => keyword(v) == t) match {
@@ -87,10 +94,10 @@ private[model] object Parser {
 
   private def nodeHead[$: P](line: Line): P[Top[ModelElement]] =
     P(
-      nodeKind ~/ sp ~ nodeId ~ (sp ~ (word("outside").map(_ => Presence.Outside) | word("planned").map(_ => Presence.Planned))).? ~
-        open.!.? ~ end
-    ).map { (kind, id, presence, opens) =>
-      opening(opens, edge)(Node(kind, id, presence.getOrElse(Presence.Built), _, line.comments, _, line.number))
+      nodeKind ~/ sp ~ nodeId ~ (sp ~ word("as") ~/ sp ~ name).? ~ (sp ~ word("on") ~/ sp ~ tech).? ~
+        (sp ~ (word("outside").map(_ => Presence.Outside) | word("planned").map(_ => Presence.Planned))).? ~ open.!.? ~ end
+    ).map { (kind, id, name, tech, presence, opens) =>
+      opening(opens, edge)(Node(kind, id, name, tech, presence.getOrElse(Presence.Built), _, line.comments, _, line.number))
     }
 
   private def groupHead[$: P](line: Line): P[Top[ModelElement]] =
@@ -109,7 +116,7 @@ private[model] object Parser {
 
   private def selector[$: P]: P[NodeSelector] =
     P(
-      (word("any") ~/ sp ~ nodeKind).map(NodeSelector.OfKind(_)) |
+      (word("any") ~/ sp ~ nodeKind ~ (sp ~ word("on") ~/ sp ~ tech).?).map(NodeSelector.OfKind(_, _)) |
         (word("group") ~/ sp ~ groupId).map(NodeSelector.InGroup(_)) |
         nodeId.map(NodeSelector.Id(_))
     )
@@ -160,8 +167,10 @@ private[model] object Parser {
     P(
       ((nodeKind ~/ sp ~ nodeId).map { (kind, id) =>
         Lexer.block(nodeAnchor) { (items, closing) =>
-          val (own, edges) = items.partitionMap(identity)
-          NodeEvidence(kind, id, own, edges, line.comments, closing, line.number)
+          val own   = items.collect { case a: Anchor => a }
+          val tech  = items.collect { case a: TechAnchor => a }
+          val edges = items.collect { case a: EdgeAnchor => a }
+          NodeEvidence(kind, id, own, tech, edges, line.comments, closing, line.number)
         }
       } | (word("group") ~/ sp ~ groupId).map { id =>
         Lexer.block(groupAnchor) { (items, closing) =>
@@ -181,8 +190,12 @@ private[model] object Parser {
 
   private def anchor[$: P](line: Line): P[Anchor] = proof.map(Anchor(_, line.comments, line.number))
 
-  private def nodeAnchorLine[$: P](line: Line): P[Either[Anchor, EdgeAnchor]] =
-    P(anchor(line).map(Left(_)) | (edgeKind ~/ sp ~ nodeId ~ sp ~ anchor(line)).map((kind, target, a) => Right(EdgeAnchor(kind, target, a))))
+  private def nodeAnchorLine[$: P](line: Line): P[NodeAnchor] =
+    P(
+      anchor(line) |
+        (word("on") ~/ sp ~ tech ~ sp ~ anchor(line)).map(TechAnchor(_, _)) |
+        (edgeKind ~/ sp ~ nodeId ~ sp ~ anchor(line)).map((kind, target, a) => EdgeAnchor(kind, target, a))
+    )
 
   private def groupAnchorLine[$: P](line: Line): P[Either[Anchor, MemberAnchor]] =
     P(anchor(line).map(Left(_)) | (word("member") ~/ sp ~ nodeId ~ sp ~ anchor(line)).map((node, a) => Right(MemberAnchor(node, a))))

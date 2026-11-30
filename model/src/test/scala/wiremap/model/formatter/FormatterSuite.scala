@@ -13,14 +13,16 @@ class FormatterSuite extends munit.FunSuite {
       |  publish order-placed : order
       |  # Nothing else.
       |}
-      |service fraud-check planned
+      |service fraud-check as FraudCheck on go planned
       |service idle {
       |  # Will call checkout.
       |}
       |store Invoicing
-      |store orders-db
-      |channel order-placed
-      |external api.pay.example.com outside
+      |store orders-db on postgres
+      |channel order-placed on kafka outside
+      |external api.pay.example.com as ApiPayExampleCom outside {
+      |  call checkout
+      |}
       |actor user {
       |  call checkout via ingress-nginx
       |}
@@ -44,6 +46,7 @@ class FormatterSuite extends munit.FunSuite {
       |
       |rule no call, publish from any service, group orders to orders-db carrying any pii, order except from checkout to orders-db except to idle
       |rule no edge from user to any store
+      |rule no edge to any store on postgres except from any service on scala
       |rule no read to orders-db except from group orders
       |# The end.
       |""".stripMargin
@@ -52,11 +55,13 @@ class FormatterSuite extends munit.FunSuite {
     """service checkout {
       |  at deploy/compose.yaml | checkout:
       |  # The client.
+      |  on scala at build.sbt | scalaVersion := "3.7.0"
       |  call api.pay.example.com at src/pay.go | pay.NewClient(cfg.PayURL)
       |  call api.pay.example.com known | the URL is set in the cloud console
       |  write orders-db at src/db.go | a | b
       |}
       |store orders-db {
+      |  on postgres at deploy/compose.yaml | image: postgres:16
       |  # Nothing yet.
       |}
       |
@@ -142,6 +147,13 @@ class FormatterSuite extends munit.FunSuite {
     assertEquals(
       evidence("service a {\n  at z | 2\n  at a | 1\n  call b at y | 4\n  call b known | 3\n}\n"),
       "service a {\n  at z | 2\n  at a | 1\n  call b at y | 4\n  call b known | 3\n}\n"
+    )
+  }
+
+  test("a node's tech anchors come after its own anchors and before its edges', sorted by tech and stable") {
+    assertEquals(
+      evidence("service a {\n  call b at x | 1\n  on scala known | 2\n  on go at z | 3\n  at y | 4\n  on go at a | 5\n}\n"),
+      "service a {\n  at y | 4\n  on go at z | 3\n  on go at a | 5\n  on scala known | 2\n  call b at x | 1\n}\n"
     )
   }
 

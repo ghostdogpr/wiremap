@@ -53,6 +53,11 @@ enum Segment {
     case Curve(_, _, _, to) => to
   }
 
+  def shift(by: Point): Segment = this match {
+    case Line(from, to)          => Line(from + by, to + by)
+    case Curve(from, c1, c2, to) => Curve(from + by, c1 + by, c2 + by, to + by)
+  }
+
   def reverse: Segment = this match {
     case Line(from, to)          => Line(to, from)
     case Curve(from, c1, c2, to) => Curve(to, c2, c1, from)

@@ -19,8 +19,9 @@ private[model] object Formatter {
 
   def evidence(evidence: Evidence): String = {
     val nodes  = evidence.nodes.sortBy(n => (n.kind.ordinal, n.id.value)).flatMap { n =>
+      val tech  = n.tech.sortBy(_.tech).flatMap(t => anchor(s"on ${t.tech} ", t.anchor))
       val edges = n.edges.sortBy(e => (e.kind.ordinal, e.target.value)).flatMap(e => anchor(s"${e.kind.keyword} ${e.target.value} ", e.anchor))
-      block(n.comments, s"${n.kind.keyword} ${n.id.value}", n.own.flatMap(anchor("", _)) ++ edges, n.closingComments)
+      block(n.comments, s"${n.kind.keyword} ${n.id.value}", n.own.flatMap(anchor("", _)) ++ tech ++ edges, n.closingComments)
     }
     val groups = evidence.groups.sortBy(_.id.value).flatMap { g =>
       val members = g.members.sortBy(_.node.value).flatMap(m => anchor(s"member ${m.node.value} ", m.anchor))
@@ -62,8 +63,10 @@ private[model] object Formatter {
       case Presence.Outside => " outside"
       case Presence.Planned => " planned"
     }
+    val name   = node.name.fold("")(n => s" as $n")
+    val tech   = node.tech.fold("")(t => s" on $t")
     val edges  = node.edges.sortBy(e => (e.kind.ordinal, e.target.value)).flatMap(e => comments(e.comments, "  ") :+ s"  ${edgeLine(e)}")
-    modelBlock(node.comments, s"${node.kind.keyword} ${node.id.value}$marker", edges, node.closingComments)
+    modelBlock(node.comments, s"${node.kind.keyword} ${node.id.value}$name$tech$marker", edges, node.closingComments)
   }
 
   private def edgeLine(edge: Edge): String = {
@@ -100,9 +103,9 @@ private[model] object Formatter {
     items.fold("")(_.sorted.mkString(s" $keyword ", ", ", ""))
 
   def selector(selector: NodeSelector): String = selector match {
-    case NodeSelector.Id(id)         => id.value
-    case NodeSelector.OfKind(kind)   => s"any ${kind.keyword}"
-    case NodeSelector.InGroup(group) => s"group ${group.value}"
+    case NodeSelector.Id(id)             => id.value
+    case NodeSelector.OfKind(kind, tech) => s"any ${kind.keyword}${tech.fold("")(t => s" on $t")}"
+    case NodeSelector.InGroup(group)     => s"group ${group.value}"
   }
 
   def dataSelector(selector: DataSelector): String = selector match {
