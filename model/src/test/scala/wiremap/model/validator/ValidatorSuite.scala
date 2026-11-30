@@ -1,0 +1,755 @@
+package wiremap.model
+package validator
+
+import java.nio.file.Files
+
+class ValidatorSuite extends munit.FunSuite {
+
+  private val baseModel =
+    """service a {
+      |  call b : x
+      |}
+      |service b
+      |
+      |data x
+      |""".stripMargin
+
+  private val baseEvidence =
+    """service a {
+      |  at deploy.yaml | a:
+      |  call b at src/a.go | b.New()
+      |}
+      |service b {
+      |  at deploy.yaml | b:
+      |}
+      |""".stripMargin
+
+  private val baseFiles = List("deploy.yaml" -> "a:\nb:\nc:\nd:\n", "src/a.go" -> "b.New()\nc.New()\nd.New()\n")
+
+  private def check(model: String, evidence: String, files: (String, String)*): List[String] =
+    Fixture.problems(model, evidence, (baseFiles ++ files)*)
+
+  private def m(line: Int, message: String) = s"wiremap/model.txt:$line: $message"
+  private def e(line: Int, message: String) = s"wiremap/evidence.txt:$line: $message"
+
+  test("the base fixture is valid") {
+    assertEquals(check(baseModel, baseEvidence), Nil)
+  }
+
+  // Encoding
+
+  test("both files must exist") {
+    val root = Files.createTempDirectory("wiremap-test")
+    assertEquals(
+      Wiremap.validate(root).map(_.render),
+      List("wiremap/model.txt: the file does not exist", "wiremap/evidence.txt: the file does not exist")
+    )
+  }
+
+  test("wiremap/ and its files are not symbolic links") {
+    val linkedDirectory = Files.createTempDirectory("wiremap-test")
+    Fixture.write(linkedDirectory, "metadata/model.txt", baseModel)
+    Fixture.write(linkedDirectory, "metadata/evidence.txt", baseEvidence)
+    Files.createSymbolicLink(linkedDirectory.resolve("wiremap"), linkedDirectory.resolve("metadata")): Unit
+    assertEquals(
+      Wiremap.validate(linkedDirectory).map(_.render),
+      List("wiremap/model.txt: `wiremap/` is a symbolic link", "wiremap/evidence.txt: `wiremap/` is a symbolic link")
+    )
+    val linkedFile      = Fixture.repository(baseModel, baseEvidence, baseFiles*)
+    Fixture.write(linkedFile, "metadata/model.txt", baseModel)
+    Files.delete(linkedFile.resolve(Wiremap.ModelFile))
+    Files.createSymbolicLink(linkedFile.resolve(Wiremap.ModelFile), linkedFile.resolve("metadata/model.txt")): Unit
+    assertEquals(Wiremap.validate(linkedFile).map(_.render), List("wiremap/model.txt: the file is a symbolic link"))
+  }
+
+  test("both files must be UTF-8") {
+    val root = Fixture.repository(baseModel, baseEvidence)
+    Files.write(root.resolve(Wiremap.ModelFile), "service a\nservice \u00e9\n".getBytes("ISO-8859-1")): Unit
+    assertEquals(Wiremap.validate(root).map(_.render), List(m(2, "the line is not valid UTF-8")))
+    Files.write(root.resolve(Wiremap.ModelFile), baseModel.getBytes("UTF-8")): Unit
+    Files.write(root.resolve(Wiremap.EvidenceFile), "service a {\n  at deploy.yaml | a:\n  call b at \u00e9\n".getBytes("ISO-8859-1")): Unit
+    assertEquals(Wiremap.validate(root).map(_.render), List(e(3, "the line is not valid UTF-8")))
+  }
+
+  test("a syntax error stops every check but the other file's canonical form") {
+    assertEquals(
+      check("service a {\n  call\n}\nservice a\n", baseEvidence.replace("}\nservice b", "}\n\nservice b")),
+      List(
+        m(2, "column 7: expected a space, found the end of the line"),
+        e(5, "not in canonical form (wiremap fmt fixes it): expected `service b {`")
+      )
+    )
+  }
+
+  // Canonical form
+
+  test("a file that is not in canonical form names the first line that differs") {
+    assertEquals(
+      check(baseModel.replace("call b : x", "call b: x"), baseEvidence.replace("}\nservice b", "}\n\nservice b")),
+      List(
+        m(2, "not in canonical form (wiremap fmt fixes it): expected `  call b : x`"),
+        e(5, "not in canonical form (wiremap fmt fixes it): expected `service b {`")
+      )
+    )
+    assertEquals(
+      check(baseModel.replace("\n", "\r\n"), baseEvidence),
+      List(m(1, "not in canonical form (wiremap fmt fixes it): expected the line to end with LF"))
+    )
+    assertEquals(
+      check(baseModel.stripSuffix("\n"), baseEvidence),
+      List(m(6, "not in canonical form (wiremap fmt fixes it): expected the line to end with LF"))
+    )
+    assertEquals(check(baseModel + "\n", baseEvidence), List(m(7, "not in canonical form (wiremap fmt fixes it): expected the end of the file")))
+    assertEquals(
+      check(baseModel.replace("service b\n", "service b {\n}\n"), baseEvidence),
+      List(m(4, "not in canonical form (wiremap fmt fixes it): expected `service b`"))
+    )
+  }
+
+  // Namespaces
+
+  test("an id is declared once in each namespace") {
+    val model    =
+      """service a {
+        |  call b : x
+        |}
+        |service b
+        |store a
+        |
+        |data x
+        |data x
+        |
+        |group a {
+        |  member a
+        |}
+        |group a {
+        |  member b
+        |}
+        |""".stripMargin
+    val evidence = baseEvidence + "\ngroup a {\n  at deploy.yaml | a:\n}\n"
+    assertEquals(
+      check(model, evidence),
+      List(
+        m(5, "node `a` is already declared on line 1"),
+        m(8, "data `x` is already declared on line 7"),
+        m(13, "group `a` is already declared on line 10")
+      )
+    )
+  }
+
+  test("every referenced id is declared") {
+    val model    =
+      """service a {
+        |  call b : x
+        |  call c : y
+        |}
+        |service b
+        |
+        |data x from z
+        |
+        |group g {
+        |  member a
+        |  member d
+        |  group h
+        |}
+        |
+        |rule no edge from e, group k to b carrying w except to f
+        |""".stripMargin
+    val evidence =
+      """service a {
+        |  at deploy.yaml | a:
+        |  call b at src/a.go | b.New()
+        |  call d at src/a.go | d.New()
+        |}
+        |service b {
+        |  at deploy.yaml | b:
+        |}
+        |service c {
+        |  at deploy.yaml | c:
+        |}
+        |
+        |group g {
+        |  at deploy.yaml | a:
+        |  member d at deploy.yaml | d:
+        |}
+        |group h {
+        |  at deploy.yaml | b:
+        |}
+        |""".stripMargin
+    assertEquals(
+      check(model, evidence),
+      List(
+        m(3, "undeclared node `c`"),
+        m(3, "undeclared data `y`"),
+        m(3, "`a call c` has no anchor in wiremap/evidence.txt"),
+        m(7, "undeclared data `z`"),
+        m(11, "undeclared node `d`"),
+        m(12, "undeclared group `h`"),
+        m(15, "undeclared node `e`"),
+        m(15, "undeclared group `k`"),
+        m(15, "undeclared node `f`"),
+        m(15, "undeclared data `w`"),
+        e(4, "undeclared node `d`"),
+        e(9, "undeclared node `c`"),
+        e(15, "undeclared node `d`"),
+        e(17, "undeclared group `h`")
+      )
+    )
+  }
+
+  test("a list does not repeat an item") {
+    val model =
+      """service a {
+        |  call b : x, x
+        |}
+        |service b
+        |
+        |data x from y, y
+        |data y
+        |
+        |rule no consume, consume from a, a carrying x, x except from b, b
+        |""".stripMargin
+    assertEquals(
+      check(model, baseEvidence),
+      List(
+        m(2, "`x` is listed twice"),
+        m(6, "`y` is listed twice"),
+        m(9, "`consume` is listed twice"),
+        m(9, "`a` is listed twice"),
+        m(9, "`b` is listed twice"),
+        m(9, "`x` is listed twice")
+      )
+    )
+  }
+
+  // Nodes
+
+  test("an actor is not outside") {
+    assertEquals(
+      check(baseModel.replace("service b\n", "service b\nactor user outside\n"), baseEvidence),
+      List(m(5, "actor `user` cannot be outside"))
+    )
+  }
+
+  // Planned
+
+  test("an edge to or from a planned node is planned") {
+    val model    =
+      """service a {
+        |  call b : x
+        |  call c : x
+        |  call d planned : x
+        |}
+        |service b
+        |service c planned {
+        |  call b : x
+        |}
+        |service d
+        |
+        |data x
+        |""".stripMargin
+    val evidence = baseEvidence + "service c {\n  call b at src/a.go | b.New()\n}\nservice d {\n  at deploy.yaml | d:\n}\n"
+    assertEquals(
+      check(model, evidence),
+      List(
+        m(3, "an edge to planned node `c` must be planned"),
+        m(3, "`a call c` has no anchor in wiremap/evidence.txt"),
+        m(8, "an edge from planned node `c` must be planned")
+      )
+    )
+  }
+
+  test("an edge from a planned node is planned, even when its target is undeclared") {
+    val model = baseModel.replace("service b\n", "service b\nservice p planned {\n  call missing\n}\n")
+    assertEquals(
+      check(model, baseEvidence),
+      List(
+        m(6, "undeclared node `missing`"),
+        m(6, "an edge from planned node `p` must be planned"),
+        m(6, "`p call missing` has no anchor in wiremap/evidence.txt")
+      )
+    )
+  }
+
+  test("a planned node or edge has no anchors") {
+    val model = "service a {\n  call b planned : x\n}\nservice b planned\n\ndata x\n"
+    assertEquals(
+      check(model, baseEvidence),
+      List(e(3, "`a call b` cannot have anchors: it is planned"), e(6, "`b` cannot have anchors: it is planned"))
+    )
+  }
+
+  // Edges
+
+  test("an edge's target fits its kind") {
+    val model    =
+      """service a {
+        |  call c
+        |  read b
+        |  write d
+        |  publish b
+        |  consume e
+        |}
+        |service b
+        |store c
+        |channel d
+        |external e outside
+        |""".stripMargin
+    val evidence =
+      """service a {
+        |  at deploy.yaml | a:
+        |  call c at src/a.go | c.New()
+        |  read b at src/a.go | b.New()
+        |  write d at src/a.go | d.New()
+        |  publish b at src/a.go | b.New()
+        |  consume e known | a queue in the console
+        |}
+        |service b {
+        |  at deploy.yaml | b:
+        |}
+        |store c {
+        |  at deploy.yaml | c:
+        |}
+        |channel d {
+        |  at deploy.yaml | d:
+        |}
+        |""".stripMargin
+    assertEquals(
+      check(model, evidence),
+      List(
+        m(2, "a call edge cannot target store `c`"),
+        m(3, "a read edge cannot target service `b`"),
+        m(4, "a write edge cannot target channel `d`"),
+        m(5, "a publish edge cannot target service `b`"),
+        m(6, "a consume edge cannot target external `e`")
+      )
+    )
+  }
+
+  test("a channel starts no edges, and no edge targets its source") {
+    val model    = "service a {\n  call a\n  call b : x\n}\nservice b\nchannel c {\n  call b\n}\n\ndata x\n"
+    val evidence = baseEvidence.replace(
+      "  call b at",
+      "  call a at src/a.go | b.New()\n  call b at"
+    ) + "channel c {\n  at deploy.yaml | c:\n  call b at src/a.go | b.New()\n}\n"
+    assertEquals(check(model, evidence), List(m(2, "`a` has an edge to itself"), m(7, "channel `c` cannot start edges")))
+  }
+
+  test("a node has one edge per kind and target, and never a read and a write to one store") {
+    val model    = "service a {\n  call b : x\n  call b\n  read c\n  write c\n}\nservice b\nstore c\n\ndata x\n"
+    val evidence = baseEvidence.replace("}\nservice b", "  read c at src/a.go | c.New()\n  write c at src/a.go | c.New()\n}\nservice b") +
+      "store c {\n  at deploy.yaml | c:\n}\n"
+    assertEquals(
+      check(model, evidence),
+      List(m(3, "`a` already has a call edge to `b` on line 2"), m(5, "`a` both reads and writes `c`; a write also reads"))
+    )
+  }
+
+  // Via
+
+  test("a via is not a node") {
+    assertEquals(check(baseModel.replace("call b : x", "call b via b : x"), baseEvidence), List(m(2, "via `b` is a node")))
+    assertEquals(check(baseModel.replace("call b : x", "call b via gateway : x"), baseEvidence), Nil)
+  }
+
+  // Data
+
+  test("a schema points to a file in the repository that holds its name") {
+    val model = baseModel
+      .replace("call b : x", "call b : w, x, y, z")
+      .replace(
+        "data x\n",
+        "data w schema api/w.yaml#W\ndata x schema api/missing.proto\ndata y schema ../y.sql\ndata z schema api/w.yaml#Zed\n"
+      )
+    assertEquals(
+      check(model, baseEvidence, "api/w.yaml" -> "W:\n"),
+      List(
+        m(7, "schema `api/missing.proto` does not exist"),
+        m(8, "schema `../y.sql` has an empty, . or .. segment"),
+        m(9, "`Zed` does not appear in `api/w.yaml`")
+      )
+    )
+  }
+
+  test("data is not derived from itself") {
+    val model = baseModel.replace("data x\n", "data self from self, x\ndata x from y\ndata y from z\ndata z from x\n")
+    assertEquals(
+      check(model, baseEvidence),
+      List(
+        m(6, "data `self` is derived from itself"),
+        m(6, "data `self` is carried by no edge and named in no other entry's `from`"),
+        m(7, "data `x` is derived from itself"),
+        m(8, "data `y` is derived from itself"),
+        m(9, "data `z` is derived from itself")
+      )
+    )
+  }
+
+  test("every data entry is carried by an edge or derived into another") {
+    val model = baseModel.replace("data x\n", "data source\ndata unused\ndata x from source\n")
+    assertEquals(check(model, baseEvidence), List(m(7, "data `unused` is carried by no edge and named in no other entry's `from`")))
+  }
+
+  // Groups
+
+  private def withGroups(groups: String): String  = baseModel + "\n" + groups
+  private def groupEvidence(ids: String*): String =
+    baseEvidence + "\n" + ids.map(id => s"group $id {\n  at deploy.yaml | a:\n}\n").mkString
+
+  test("a group lists each member and inner group once") {
+    val groups = "group g {\n  member a\n  member a\n  group h\n  group h\n}\ngroup h {\n  member b\n}\n"
+    assertEquals(
+      check(withGroups(groups), groupEvidence("g", "h")),
+      List(m(10, "member `a` is already listed on line 9"), m(12, "group `h` is already listed on line 11"))
+    )
+  }
+
+  test("a group is not inside itself") {
+    val groups = "group g {\n  member a\n  group h\n}\ngroup h {\n  member b\n  group g\n}\n"
+    assertEquals(
+      check(withGroups(groups), groupEvidence("g", "h")),
+      List(m(8, "group `g` is inside itself"), m(12, "group `h` is inside itself"))
+    )
+  }
+
+  test("a group has at least one node") {
+    val groups = "group empty\ngroup outer {\n  group empty\n}\n"
+    assertEquals(
+      check(withGroups(groups), groupEvidence("empty", "outer")),
+      List(m(8, "group `empty` has no nodes"), m(9, "group `outer` has no nodes"))
+    )
+  }
+
+  test("groups shared by many parents are expanded once") {
+    val levels                       = 30
+    def id(level: Int, side: String) = f"l$level%02d$side"
+    val inner                        = (0 until levels - 1).flatMap { level =>
+      List("a", "b").map(side => s"group ${id(level, side)} {\n  group ${id(level + 1, "a")}\n  group ${id(level + 1, "b")}\n}\n")
+    }
+    val leaves                       = s"group ${id(levels - 1, "a")} {\n  member a\n}\ngroup ${id(levels - 1, "b")} {\n  member b\n}\n"
+    val ids                          = (0 until levels).flatMap(level => List(id(level, "a"), id(level, "b")))
+    val model                        = withGroups(inner.mkString + leaves)
+    assertEquals(check(model, groupEvidence(ids*)), Nil)
+  }
+
+  test("a member of a group is not also a node of a group inside it") {
+    val groups = "group inner {\n  member a\n}\ngroup middle {\n  group inner\n}\ngroup outer {\n  member a\n  member b\n  group middle\n}\n"
+    assertEquals(
+      check(withGroups(groups), groupEvidence("inner", "middle", "outer")),
+      List(m(15, "`a` is a member of `outer` and also a node of the group `middle` inside it"))
+    )
+  }
+
+  // Rules
+
+  test("a rule's kinds don't list read with write, and a list of every kind is written edge") {
+    val rules = "\nrule no call, read, publish, consume from b\nrule no read, write from b\n"
+    assertEquals(
+      check(baseModel + rules, baseEvidence),
+      List(m(8, "a rule that matches every kind must be written `edge`"), m(9, "a rule cannot list both read and write; read also matches writes"))
+    )
+  }
+
+  test("a rule's except clauses differ") {
+    val rules = "\nrule no call from a except from a, b to b except from a, b to b except to b\n"
+    assertEquals(check(baseModel + rules, baseEvidence), List(m(8, "the clause `except from a, b to b` repeats another one")))
+  }
+
+  private val ruleModel =
+    """service a {
+      |  call api.pay.example.com : card
+      |  call b planned : profile
+      |  write c : profile
+      |}
+      |service b
+      |store c
+      |store d
+      |external api.pay.example.com outside
+      |
+      |data card sensitive payment
+      |data profile sensitive pii
+      |
+      |group inner {
+      |  member c
+      |}
+      |group outer {
+      |  member d
+      |  group inner
+      |}
+      |""".stripMargin
+
+  private val ruleEvidence =
+    """service a {
+      |  at deploy.yaml | a:
+      |  call api.pay.example.com known | the endpoint is set in the console
+      |  write c at src/a.go | c.New()
+      |  write c known | the grant is made by the platform team
+      |}
+      |service b {
+      |  at deploy.yaml | b:
+      |}
+      |store c {
+      |  at deploy.yaml | c:
+      |}
+      |store d {
+      |  at deploy.yaml | d:
+      |}
+      |
+      |group inner {
+      |  at deploy.yaml | c:
+      |}
+      |group outer {
+      |  at deploy.yaml | d:
+      |}
+      |""".stripMargin
+
+  private def rules(lines: String*): List[String] = check(ruleModel + "\n" + lines.sorted.mkString("\n") + "\n", ruleEvidence)
+
+  test("a rule passes when no edge breaks it") {
+    assertEquals(
+      rules(
+        "rule no call to any external carrying any pii",
+        "rule no write from b",
+        "rule no edge to group outer except from a",
+        "rule no consume"
+      ),
+      Nil
+    )
+  }
+
+  test("read in a rule matches writes, through nested groups, with the edge's anchors") {
+    assertEquals(
+      rules("rule no read to group outer"),
+      List(
+        m(
+          4,
+          "a write c breaks `rule no read to group outer` (line 22)\n  at src/a.go | c.New() (wiremap/evidence.txt:4)\n  known | the grant is made by the platform team (wiremap/evidence.txt:5)"
+        )
+      )
+    )
+  }
+
+  test("write in a rule doesn't match reads") {
+    val model = ruleModel.replace("write c : profile", "read c : profile")
+    assertEquals(check(model + "\nrule no write to c\n", ruleEvidence.replace("write c", "read c")), Nil)
+  }
+
+  test("a rule selects by kind and sensitivity, and planned edges count") {
+    assertEquals(
+      rules("rule no call to any service carrying any pii", "rule no edge from a carrying card except to c"),
+      List(
+        m(
+          2,
+          "a call api.pay.example.com breaks `rule no edge from a carrying card except to c` (line 23)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
+        ),
+        m(3, "a call b breaks `rule no call to any service carrying any pii` (line 22)\n  planned, no anchors")
+      )
+    )
+  }
+
+  test("any one except clause is enough, a to clause included") {
+    assertEquals(
+      rules("rule no edge from a except from b except to c"),
+      List(
+        m(
+          2,
+          "a call api.pay.example.com breaks `rule no edge from a except from b except to c` (line 22)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
+        ),
+        m(3, "a call b breaks `rule no edge from a except from b except to c` (line 22)\n  planned, no anchors")
+      )
+    )
+  }
+
+  test("a sensitivity selects only the entries marked with it, not those derived from them") {
+    val model =
+      ruleModel.replace("call b planned : profile", "call b planned : derived").replace("data profile", "data derived from profile\ndata profile")
+    assertEquals(check(model + "\nrule no call carrying any pii\n", ruleEvidence), Nil)
+  }
+
+  test("an except clause with both parts needs both to match") {
+    assertEquals(
+      rules("rule no edge from a except from a to b"),
+      List(
+        m(
+          2,
+          "a call api.pay.example.com breaks `rule no edge from a except from a to b` (line 22)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
+        ),
+        m(
+          4,
+          "a write c breaks `rule no edge from a except from a to b` (line 22)\n  at src/a.go | c.New() (wiremap/evidence.txt:4)\n  known | the grant is made by the platform team (wiremap/evidence.txt:5)"
+        )
+      )
+    )
+  }
+
+  // Evidence
+
+  test("a node block has its node's kind, and a node or group has one block") {
+    val evidence = baseEvidence.replace("  at deploy.yaml | b:", "  at src/a.go | b.New()") +
+      "store b {\n  at deploy.yaml | b:\n}\n\ngroup g {\n  at deploy.yaml | a:\n}\ngroup g {\n  at deploy.yaml | b:\n}\n"
+    val model    = withGroups("group g {\n  member a\n}\n")
+    assertEquals(
+      check(model, evidence),
+      List(
+        e(8, "`b` is a service in the model, not a store"),
+        e(8, "`b` already has a block on line 5"),
+        e(15, "group `g` already has a block on line 12")
+      )
+    )
+  }
+
+  test("an edge anchor names an edge of its node, and a member anchor a member of its group") {
+    val model    = withGroups("group g {\n  member a\n}\n")
+    val evidence = baseEvidence.replace("b.New()\n", "b.New()\n  read b at src/a.go | b.New()\n") +
+      "\ngroup g {\n  member a at deploy.yaml | a:\n  member b at deploy.yaml | b:\n}\n"
+    assertEquals(check(model, evidence), List(e(4, "`a` has no read edge to `b`"), e(12, "`b` is not a member of group `g`")))
+  }
+
+  test("a node of the repository has one or two anchors of its own, and an outside node or actor none") {
+    val model    = baseModel.replace("service b\n", "service b\nservice c\nexternal x outside\nactor user\n")
+    val evidence = baseEvidence.replace("  at deploy.yaml | a:\n", "  at deploy.yaml | a:\n  at deploy.yaml | b:\n  at deploy.yaml | c:\n") +
+      "external x {\n  at deploy.yaml | a:\n}\nactor user {\n  known | the users\n}\n"
+    assertEquals(
+      check(model, evidence),
+      List(
+        m(5, "`c` has no anchor in wiremap/evidence.txt"),
+        e(4, "`a` has more than two anchors"),
+        e(11, "`x` cannot have anchors: it is outside"),
+        e(14, "`user` cannot have anchors: it is an actor")
+      )
+    )
+  }
+
+  test("an edge has one or two anchors, at and known mixed") {
+    val model    = "service a {\n  call b : x\n  call c\n  call d\n}\nservice b\nservice c\nservice d\n\ndata x\n"
+    val evidence =
+      """service a {
+        |  at deploy.yaml | a:
+        |  call b at src/a.go | b.New()
+        |  call b known | in the console
+        |  call c at src/a.go | c.New()
+        |  call c at src/a.go | b.New()
+        |  call c known | in the console
+        |}
+        |service b {
+        |  at deploy.yaml | b:
+        |}
+        |service c {
+        |  at deploy.yaml | c:
+        |}
+        |service d {
+        |  at deploy.yaml | d:
+        |}
+        |""".stripMargin
+    assertEquals(check(model, evidence), List(m(4, "`a call d` has no anchor in wiremap/evidence.txt"), e(7, "`a call c` has more than two anchors")))
+  }
+
+  test("a group has an anchor of its own, or one per member that is not planned") {
+    val model    =
+      withGroups("group bare {\n  member a\n}\ngroup listed {\n  member a\n  member b\n  member p\n}\ngroup own {\n  member a\n  member p\n}\n")
+        .replace("service b\n", "service b\nservice p planned\n")
+    val evidence =
+      baseEvidence + "\ngroup listed {\n  member a at deploy.yaml | a:\n  member p at deploy.yaml | b:\n}\ngroup own {\n  known | the team page\n  member a at deploy.yaml | a:\n}\n"
+    assertEquals(
+      check(model, evidence),
+      List(
+        m(10, "member `a` of group `bare` has no member anchor, and the group has no anchor of its own"),
+        m(14, "member `b` of group `listed` has no member anchor, and the group has no anchor of its own"),
+        e(11, "planned member `p` cannot have a member anchor")
+      )
+    )
+  }
+
+  test("every group has at least one anchor, and an anchor for a nonmember or a planned member doesn't count") {
+    val model   = withGroups("group inner {\n  member a\n}\ngroup outer {\n  group inner\n}\n")
+    assertEquals(check(model, groupEvidence("inner")), List(m(11, "group `outer` has no anchor in wiremap/evidence.txt")))
+    assertEquals(
+      check(model, groupEvidence("inner") + "group outer {\n  member b known | the team page\n}\n"),
+      List(m(11, "group `outer` has no anchor in wiremap/evidence.txt"), e(13, "`b` is not a member of group `outer`"))
+    )
+    val planned = withGroups("group future {\n  member p\n}\n").replace("service b\n", "service b\nservice p planned\n")
+    assertEquals(
+      check(planned, baseEvidence + "\ngroup future {\n  member p known | the team page\n}\n"),
+      List(m(9, "group `future` has no anchor in wiremap/evidence.txt"), e(10, "planned member `p` cannot have a member anchor"))
+    )
+  }
+
+  test("an anchor appears once for the same node, edge, group or member") {
+    val model    = withGroups("group g {\n  member a\n}\ngroup h {\n  member b\n}\n")
+    val evidence =
+      """service a {
+        |  at deploy.yaml | a:
+        |  call b at src/a.go | b.New()
+        |  call b at src/a.go | b.New()
+        |}
+        |service b {
+        |  at deploy.yaml | b:
+        |  at deploy.yaml | b:
+        |}
+        |
+        |group g {
+        |  at deploy.yaml | a:
+        |  at deploy.yaml | a:
+        |}
+        |group h {
+        |  member b at deploy.yaml | b:
+        |  member b at deploy.yaml | b:
+        |}
+        |""".stripMargin
+    assertEquals(
+      check(model, evidence),
+      List(
+        e(4, "the same anchor is already on line 3"),
+        e(8, "the same anchor is already on line 7"),
+        e(13, "the same anchor is already on line 12"),
+        e(17, "the same anchor is already on line 16")
+      )
+    )
+  }
+
+  // Anchors
+
+  test("an anchor's path is relative, uses /, has no empty, . or .. segment, and is not inside wiremap/") {
+    val evidence = baseEvidence.replace(
+      "  at deploy.yaml | b:\n",
+      "  at /deploy.yaml | b:\n  at deploy\\b.yaml | b:\n  at ./deploy.yaml | b:\n  at src//a.go | b:\n  at wiremap/model.txt | b\n"
+    )
+    assertEquals(
+      check(baseModel, evidence),
+      List(
+        e(6, "`/deploy.yaml` is not relative to the repository root"),
+        e(7, "`deploy\\b.yaml` must use / as its separator"),
+        e(8, "`b` has more than two anchors"),
+        e(8, "`./deploy.yaml` has an empty, . or .. segment"),
+        e(9, "`b` has more than two anchors"),
+        e(9, "`src//a.go` has an empty, . or .. segment"),
+        e(10, "`b` has more than two anchors"),
+        e(10, "`wiremap/model.txt` is inside wiremap/")
+      )
+    )
+  }
+
+  test("an anchor holds when its file is a regular file at exactly its path and contains the snippet") {
+    val evidence = baseEvidence
+      .replace("  at deploy.yaml | b:\n", "  at Deploy.yaml | b:\n  at src | b:\n")
+      .replace("call b at src/a.go | b.New()", "call b at src/link.go | b.New()")
+    val root     = Fixture.repository(baseModel, evidence, baseFiles*)
+    Files.createSymbolicLink(root.resolve("src/link.go"), root.resolve("src/a.go")): Unit
+    assertEquals(
+      Wiremap.validate(root).map(_.render),
+      List(e(3, "`src/link.go` goes through a symbolic link"), e(6, "`Deploy.yaml` does not exist"), e(7, "`src` is not a regular file"))
+    )
+    assertEquals(
+      check(baseModel, baseEvidence.replace("b.New()", "b.Old()")),
+      List(e(3, "the snippet does not appear in `src/a.go`"))
+    )
+  }
+
+  test("a symbolic link above the repository root is followed, and one in a directory segment is not") {
+    val root = Fixture.repository(baseModel, baseEvidence.replace("call b at src/a.go", "call b at lnk/a.go"), baseFiles*)
+    Files.createSymbolicLink(root.resolve("lnk"), root.resolve("src")): Unit
+    val link = Files.createTempDirectory("wiremap-test").resolve("repository")
+    Files.createSymbolicLink(link, root): Unit
+    assertEquals(Wiremap.validate(link).map(_.render), List(e(3, "`lnk/a.go` goes through a symbolic link")))
+  }
+}

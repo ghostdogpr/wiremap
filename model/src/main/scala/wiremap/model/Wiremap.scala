@@ -1,0 +1,122 @@
+package wiremap.model
+
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.{Files, Path}
+
+import scala.jdk.CollectionConverters.*
+import scala.util.{Try, Using}
+
+import wiremap.model.formatter.Formatter
+import wiremap.model.parser.{Lexer, Parser}
+import wiremap.model.validator.{Repository, Validator}
+
+/**
+  * Parses, formats and validates a model, as `docs/format.md` describes it.
+  */
+object Wiremap {
+
+  val ModelFile: String = "wiremap/model.txt"
+
+  val EvidenceFile: String = "wiremap/evidence.txt"
+
+  def parseModel(text: String): Either[List[Problem], Model] =
+    Lexer.parse(ModelFile, text, Parser.modelTop).map { (elements, trailing) =>
+      val nodes  = List.newBuilder[Node]
+      val data   = List.newBuilder[DataEntry]
+      val groups = List.newBuilder[Group]
+      val rules  = List.newBuilder[Rule]
+      elements.foreach {
+        case n: Node      => nodes += n
+        case d: DataEntry => data += d
+        case g: Group     => groups += g
+        case r: Rule      => rules += r
+      }
+      Model(nodes.result(), data.result(), groups.result(), rules.result(), trailing)
+    }
+
+  def parseEvidence(text: String): Either[List[Problem], Evidence] =
+    Lexer.parse(EvidenceFile, text, Parser.evidenceTop).map { (elements, trailing) =>
+      val (nodes, groups) = elements.partitionMap {
+        case n: NodeEvidence  => Left(n)
+        case g: GroupEvidence => Right(g)
+      }
+      Evidence(nodes, groups, trailing)
+    }
+
+  def formatModel(model: Model): String = Formatter.model(model)
+
+  def formatEvidence(evidence: Evidence): String = Formatter.evidence(evidence)
+
+  // When either file doesn't parse, only its syntax problems are listed, plus whether the other file is in canonical form.
+  def validate(root: Path): List[Problem] = {
+    val modelText    = read(root, ModelFile)
+    val evidenceText = read(root, EvidenceFile)
+    val model        = modelText.flatMap(parseModel)
+    val evidence     = evidenceText.flatMap(parseEvidence)
+    val syntax       = model.left.getOrElse(Nil) ++ evidence.left.getOrElse(Nil)
+    val layout       = modelText.toOption.zip(model.toOption).toList.flatMap((t, m) => canonical(ModelFile, t, formatModel(m))) ++
+      evidenceText.toOption.zip(evidence.toOption).toList.flatMap((t, e) => canonical(EvidenceFile, t, formatEvidence(e)))
+    val semantics    = model.toOption.zip(evidence.toOption).toList.flatMap((m, e) => Validator(m, e, Repository(root)).problems)
+    val found        = syntax ++ layout ++ semantics
+    found.sortBy(p => (p.file != ModelFile, p.line.getOrElse(0)))
+  }
+
+  private def read(root: Path, file: String): Either[List[Problem], String] = {
+    val path = root.resolve(file)
+    if (Files.isSymbolicLink(path.getParent)) Left(List(Problem(file, None, "`wiremap/` is a symbolic link")))
+    else if (Files.isSymbolicLink(path)) Left(List(Problem(file, None, "the file is a symbolic link")))
+    else if (!Files.isRegularFile(path) || !exactCase(root, file)) Left(List(Problem(file, None, "the file does not exist")))
+    else
+      Try(Files.readAllBytes(path)).toEither.left.map(_ => List(Problem(file, None, "the file can't be read"))).flatMap { bytes =>
+        val decoder = UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+        val in      = ByteBuffer.wrap(bytes)
+        val out     = CharBuffer.allocate(bytes.length)
+        if (decoder.decode(in, out, true).isError) {
+          val line = bytes.take(in.position()).count(_ == '\n') + 1
+          Left(List(Problem(file, Some(line), "the line is not valid UTF-8")))
+        } else {
+          decoder.flush(out): Unit
+          Right(out.flip().toString)
+        }
+      }
+  }
+
+  // A case-insensitive file system would let `Wiremap/` stand in for `wiremap/`. A directory that can't be listed is given the benefit of
+  // the doubt, since the file was found in it.
+  private def exactCase(root: Path, file: String): Boolean =
+    file
+      .split("/")
+      .foldLeft(Option(root)) { (dir, name) =>
+        dir.filter(d => Using(Files.list(d))(_.iterator().asScala.exists(_.getFileName.toString == name)).getOrElse(true)).map(_.resolve(name))
+      }
+      .isDefined
+
+  private def canonical(file: String, text: String, formatted: String): List[Problem] =
+    if (text == formatted) Nil
+    else {
+      val actual   = text.split("(?<=\n)", -1).toList
+      val expected = formatted.split("(?<=\n)", -1).toList
+      val index    = actual.zipAll(expected, "", "").indexWhere(_ != _)
+      val message  = expected.lift(index).filter(_.nonEmpty) match {
+        case None                                                                                                     => "expected the end of the file"
+        case Some(line) if actual.lift(index).exists(_.stripSuffix("\n").stripSuffix("\r") == line.stripSuffix("\n")) =>
+          "expected the line to end with LF"
+        case Some(line)                                                                                               => s"expected `${line.stripSuffix("\n")}`"
+      }
+      List(Problem(file, Some(index + 1), s"not in canonical form (wiremap fmt fixes it): $message"))
+    }
+}
+
+/**
+  * A violation of the format, in a file relative to the repository root and on a line when there is one.
+  */
+final case class Problem(file: String, line: Option[Int], message: String) {
+
+  def render: String = line match {
+    case Some(n) => s"$file:$n: $message"
+    case None    => s"$file: $message"
+  }
+}

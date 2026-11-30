@@ -1,0 +1,113 @@
+package wiremap.model
+package parser
+
+class ParserSuite extends munit.FunSuite {
+
+  private def model(text: String): String =
+    Wiremap.parseModel(text).fold(problems => fail(problems.map(_.render).mkString("\n")), Wiremap.formatModel)
+
+  private def evidence(text: String): String =
+    Wiremap.parseEvidence(text).fold(problems => fail(problems.map(_.render).mkString("\n")), Wiremap.formatEvidence)
+
+  test("loose whitespace, CRLF and a missing final newline are accepted") {
+    val loose         = "service   checkout{  \r\n    call   b:x ,y\r\n      }\r\nservice b\r\n\r\n\r\ndata x\r\ndata y"
+    assertEquals(model(loose), "service b\nservice checkout {\n  call b : x, y\n}\n\ndata x\ndata y\n")
+    val looseEvidence = "service checkout {\n at   a.go   |   x  |  y   \n      call b   known   |   in the console\n}"
+    assertEquals(evidence(looseEvidence), "service checkout {\n  at a.go | x  |  y\n  call b known | in the console\n}\n")
+  }
+
+  test("a via id may be any or group, which no node id may be") {
+    val text = "service a {\n  call b via any\n  write c via group\n}\nservice b\nstore c\n"
+    assertEquals(model(text), text)
+  }
+
+  private def errors(parsed: Either[List[Problem], ?]): List[String] = parsed.left.map(_.map(_.render)).left.getOrElse(Nil)
+
+  test("malformed model lines give located errors") {
+    val input =
+      """servic a
+        |service any
+        |service a {
+        |  write b : X
+        |  call
+        |}
+        |data x schema a.proto#
+        |rule no reads to x
+        |group g {
+        |  memb x
+        |}
+        |  service b
+        |}
+        |""".stripMargin
+    assertEquals(
+      errors(Wiremap.parseModel(input)),
+      List(
+        "wiremap/model.txt:1: column 1: expected `data` or `group` or `rule` or a node kind, found `servic a`",
+        "wiremap/model.txt:2: column 9: expected a node id, found `any`",
+        "wiremap/model.txt:4: column 13: expected a data id, found `X`",
+        "wiremap/model.txt:5: column 7: expected a space, found the end of the line",
+        "wiremap/model.txt:7: column 23: expected a type name after `#`, found the end of the line",
+        "wiremap/model.txt:8: column 9: expected `edge` or an edge kind, found `reads to x`",
+        "wiremap/model.txt:10: column 3: expected `group` or `member`, found `memb x`",
+        "wiremap/model.txt:12: an indented line outside a block",
+        "wiremap/model.txt:13: `}` closes no block"
+      )
+    )
+  }
+
+  test("unclosed blocks, TAB, lone CR and a byte order mark give located errors") {
+    assertEquals(
+      errors(Wiremap.parseModel("\uFEFFservice a {\n  call b\nservice b\n\tservice c\nservice d\r \nservice e {\n")),
+      List(
+        "wiremap/model.txt:1: the file starts with a byte order mark",
+        "wiremap/model.txt:4: the line contains a TAB",
+        "wiremap/model.txt:5: a CR is not followed by LF",
+        "wiremap/model.txt:1: the block opened on this line is not closed",
+        "wiremap/model.txt:6: the block opened on this line is not closed"
+      )
+    )
+    assertEquals(errors(Wiremap.parseModel("service a\r")), List("wiremap/model.txt:1: a CR is not followed by LF"))
+    assertEquals(errors(Wiremap.parseEvidence("service a {\n}\n\r")), List("wiremap/evidence.txt:3: a CR is not followed by LF"))
+  }
+
+  test("reserved and malformed ids are rejected") {
+    assertEquals(errors(Wiremap.parseModel("group group\n")), List("wiremap/model.txt:1: column 7: expected a group id, found `group`"))
+    assertEquals(errors(Wiremap.parseModel("data any\n")), List("wiremap/model.txt:1: column 6: expected a data id, found `any`"))
+    assertEquals(errors(Wiremap.parseModel("data Order\n")), List("wiremap/model.txt:1: column 6: expected a data id, found `Order`"))
+    assertEquals(errors(Wiremap.parseModel("service -a\n")), List("wiremap/model.txt:1: column 9: expected a node id, found `-a`"))
+    assertEquals(
+      errors(Wiremap.parseModel("service a outside planned\n")),
+      List("wiremap/model.txt:1: column 18: expected `{` or the end of the line, found ` planned`")
+    )
+    assertEquals(
+      errors(Wiremap.parseModel("rule no edge from any\n")),
+      List("wiremap/model.txt:1: column 22: expected a space, found the end of the line")
+    )
+  }
+
+  test("malformed evidence lines give located errors") {
+    val input =
+      """service a
+        |service b {
+        |  at x |
+        |  known |
+        |  call c at y
+        |  member d at z | s
+        |}
+        |group g {
+        |  call c at y | s
+        |}
+        |""".stripMargin
+    assertEquals(
+      errors(Wiremap.parseEvidence(input)),
+      List(
+        "wiremap/evidence.txt:1: column 10: expected `{`, found the end of the line",
+        "wiremap/evidence.txt:3: column 9: expected ` | `, found the end of the line",
+        "wiremap/evidence.txt:4: column 10: expected a text, found the end of the line",
+        "wiremap/evidence.txt:5: column 14: expected ` | `, found the end of the line",
+        "wiremap/evidence.txt:6: column 3: expected `at` or `known` or an edge kind, found `member d at z | s`",
+        "wiremap/evidence.txt:9: column 3: expected `at` or `known` or `member`, found `call c at y | s`"
+      )
+    )
+  }
+}

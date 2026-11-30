@@ -130,7 +130,7 @@ This section and the grammar say what a reader accepts. The [canonical form](#ca
 
 **Notation.** The grammar here and in the next section uses `::=` for definitions, `|` for alternatives, `?` for optional, `*` for zero or more and `+` for one or more. Quoted strings are literal. `[...]` is one character from the characters and ranges it lists, so `[a-z0-9]` is one ASCII lowercase letter or ASCII digit.
 
-**Encoding.** Both files MUST exist and be UTF-8 without a byte order mark. A line ends with LF (U+000A) or CRLF, and the last line MAY have no line ending. A file MUST NOT contain TAB (U+0009), or CR (U+000D) other than before LF. A space is U+0020 only. Spaces at the end of a line are ignored.
+**Encoding.** Both files MUST exist and be UTF-8 without a byte order mark. `wiremap/`, `wiremap/model.txt` and `wiremap/evidence.txt` MUST NOT be symbolic links, since a link would let an anchor reach the model through another path, where its own text would hold any snippet. A line ends with LF (U+000A) or CRLF, and the last line MAY have no line ending. A file MUST NOT contain TAB (U+0009), or CR (U+000D) other than before LF. A space is U+0020 only. Spaces at the end of a line are ignored.
 
 **Blank lines** contain nothing but spaces. **Comment lines** are any spaces, then `#`, then any text. Before parsing, a reader sets both aside. A comment belongs to the next line that is neither blank nor a comment, which may be a block's closing `}`, or to the end of the file if there is none.
 

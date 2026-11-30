@@ -4,7 +4,7 @@ Wiremap is a command-line tool that checks, reports on and draws an architecture
 
 ## Modules
 
-- `model` holds the model: its format, parser and printer, validator and model diff. It uses fastparse.
+- `model` holds the model: its format, parser and formatter, validator and model diff. It uses fastparse.
 - `cli` is the `wiremap` command-line tool, with the `check`, `report` and `view` commands. It depends on `model`, uses mainargs, and is released as a GraalVM native image.
 
 Tests in both modules use munit.
