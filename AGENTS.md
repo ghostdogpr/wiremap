@@ -1,0 +1,22 @@
+# Agent instructions
+
+Wiremap is a command-line tool that checks, reports on and draws an architecture model committed in a repository. It builds with sbt 2 and Scala 3 on JDK 25.
+
+## Modules
+
+- `model` holds the model: its format, parser and printer, validator and model diff. It uses fastparse.
+- `cli` is the `wiremap` command-line tool, with the `check`, `report` and `view` commands. It depends on `model`, uses mainargs, and is released as a GraalVM native image.
+
+Tests in both modules use munit.
+
+## Building and testing
+
+- Run sbt with `sbt --client <command>`. Run `sbt --client reload` on its own when the build changes, and `sbt --client shutdown` before a command that needs new environment variables or JVM options.
+- `test` runs the tests of both modules.
+- `fmt` formats the sources and the build, and `check` verifies the formatting. Run `fmt` before you finish.
+- `cli/nativeImage` builds the native image at `target/out/jvm/scala-3.9.0/wiremap-cli/native-image/wiremap`. The plugin downloads GraalVM through Coursier, or uses `GRAALVM_HOME` when it is set. The version printed by `wiremap --version` is the build's `version`.
+
+## Scala
+
+- Scala 3 code uses braces, never the indentation syntax, because the build compiles with `-no-indent`.
+- Do not call operations that throw on inputs the type allows, such as `.head`, `.get`, `Map#apply`, casts and non-exhaustive matches.
