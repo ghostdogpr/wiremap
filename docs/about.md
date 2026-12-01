@@ -1,12 +1,31 @@
 ---
-prev: false
-next: false
+layout: page
+sidebar: false
 ---
 
-# About
+<script setup>
+import { VPTeamPage, VPTeamPageTitle, VPTeamMembers } from 'vitepress/theme'
 
-Wiremap is created and maintained by [Pierre Ricadat](https://github.com/ghostdogpr).
+const members = [
+  {
+    avatar: 'https://github.com/ghostdogpr.png',
+    name: 'Pierre Ricadat',
+    title: 'Creator and maintainer',
+    links: [{ icon: 'github', link: 'https://github.com/ghostdogpr' }],
+    sponsor: 'https://github.com/sponsors/ghostdogpr'
+  }
+]
+</script>
 
-See his other projects on the [ghostdogpr stack](https://ghostdogpr.github.io/) page.
+<VPTeamPage>
+  <VPTeamPageTitle>
+    <template #title>About</template>
+    <template #lead>Wiremap is built and maintained by one person. See my other projects on the <a href="https://ghostdogpr.github.io/" style="color: var(--vp-c-brand-1); text-decoration: underline;">ghostdogpr stack</a> page, and if you find Wiremap useful, consider sponsoring me.</template>
+  </VPTeamPageTitle>
+  <VPTeamMembers :members="members" />
+</VPTeamPage>
 
-If you find Wiremap useful, consider [sponsoring him on GitHub](https://github.com/sponsors/ghostdogpr) to support continued development.
+<style>
+.VPTeamPage { margin: 24px 0 48px !important; }
+.VPTeamPageTitle { padding-top: 24px !important; padding-bottom: 32px !important; }
+</style>

@@ -49,4 +49,4 @@ After a change, ask the agent to "update the Wiremap model", and see the change 
 
 The [guide](https://ghostdogpr.github.io/wiremap/guide/introduction) covers the rest, and the reference is in the skill: the [model specification](skills/wiremap/format.md) and the [CLI usage](skills/wiremap/cli.md).
 
-If you find Wiremap useful, consider [sponsoring him on GitHub](https://github.com/sponsors/ghostdogpr) to support continued development.
+If you find Wiremap useful, consider [sponsoring me on GitHub](https://github.com/sponsors/ghostdogpr) to support continued development.
