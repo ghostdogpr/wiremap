@@ -21,13 +21,13 @@ final case class RootOptions(root: String = ".")
   * The options of `wiremap report`.
   */
 @main
-final case class ReportOptions(base: String, root: String = ".")
+final case class ReportOptions(base: String, link: Flag, root: String = ".")
 
 /**
   * The options of `wiremap view`.
   */
 @main
-final case class ViewOptions(base: Option[String] = None, out: Option[String] = None, noOpen: Flag, root: String = ".")
+final case class ViewOptions(base: Option[String] = None, out: Option[String] = None, noOpen: Flag, link: Flag, root: String = ".")
 
 object Main {
 
@@ -43,6 +43,8 @@ object Main {
       |Options:
       |  --root <dir>         the repository root, the current directory by default
       |  --base <dir>         view: also show the change from the model at <dir>
+      |  --link               report: end with a link that opens the change in the hosted viewer;
+      |                       view: print that link instead of writing a page
       |  --out <file>         view: the page to write, wiremap.html in the current directory by default
       |  --no-open            view: don't open the page, as when CI is set
       |  -v, --version        print version and exit
@@ -50,12 +52,12 @@ object Main {
       |
       |Exit status: 0 on success, 1 on model problems or I/O errors, 2 on a wrong command line.""".stripMargin
 
-  private val buildVersion: String =
+  val version: String =
     Option(getClass.getResourceAsStream("/wiremap-version.txt"))
       .map(is => scala.util.Using.resource(is)(s => new String(s.readAllBytes()).trim))
       .getOrElse("dev")
 
-  val versionText: String = s"wiremap $buildVersion"
+  val versionText: String = s"wiremap $version"
 
   private val valued: Set[String] = Set("--root", "--base", "--out")
 
@@ -157,12 +159,16 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
         }
     )
 
+  // Where `--link` points: the viewer the docs site hosts, or WIREMAP_VIEWER_URL, such as the docs' dev server, for testing.
+  private def viewer: String = env.getOrElse("WIREMAP_VIEWER_URL", "https://ghostdogpr.github.io/wiremap/view/")
+
   def report(options: ReportOptions): Int = {
     val result = for {
       (head, evidence)     <- load(options.root)
       (base, baseEvidence) <- loadBase(options.base)
     } yield {
       out.print(Wiremap.report(base, baseEvidence, head, evidence))
+      if (options.link.value) out.print(s"\n[Open in the viewer](${Viewer.link(viewer, Main.version, head, evidence, Some(base))})\n")
       // A PrintStream keeps its write errors, such as a full disk, to itself until asked.
       if (out.checkError()) {
         line(err, "wiremap: the report can't be written")
@@ -172,21 +178,35 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
     result.merge
   }
 
-  def view(options: ViewOptions): Int = {
-    val result = for {
-      (head, evidence) <- load(options.root)
-      base             <- options.base.fold(Right(None))(loadBase(_).map(b => Some(b._1)))
-      page              = cwd.resolve(options.out.getOrElse("wiremap.html"))
-      _                <- Try(Files.write(page, Viewer.page(head, evidence, base).getBytes(UTF_8))).toEither.left.map { e =>
-                            line(err, s"wiremap: $page can't be written: ${e.getMessage}")
-                            1
-                          }
-    } yield {
-      line(out, page.toString)
-      if (!options.noOpen.value && !env.contains("CI")) open(page)
-      0
+  def view(options: ViewOptions): Int =
+    if (options.link.value && options.out.isDefined) {
+      line(err, "wiremap: --link prints a link and writes no page, so it doesn't take --out")
+      2
+    } else {
+      val result = for {
+        (head, evidence) <- load(options.root)
+        base             <- options.base.fold(Right(None))(loadBase(_).map(b => Some(b._1)))
+      } yield
+        if (options.link.value) {
+          line(out, Viewer.link(viewer, Main.version, head, evidence, base))
+          0
+        } else page(options, head, evidence, base)
+      result.merge
     }
-    result.merge
+
+  private def page(options: ViewOptions, head: Model, evidence: Evidence, base: Option[Model]): Int = {
+    val page = cwd.resolve(options.out.getOrElse("wiremap.html"))
+    Try(Files.write(page, Viewer.page(head, evidence, base).getBytes(UTF_8))).toEither.fold(
+      e => {
+        line(err, s"wiremap: $page can't be written: ${e.getMessage}")
+        1
+      },
+      _ => {
+        line(out, page.toString)
+        if (!options.noOpen.value && !env.contains("CI")) open(page)
+        0
+      }
+    )
   }
 
   // The model and evidence of the repository at `dir`, or the exit status once their problems are on `err`.

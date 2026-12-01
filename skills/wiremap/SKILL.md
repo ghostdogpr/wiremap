@@ -12,7 +12,7 @@ Before anything else, run `wiremap --version`. In Claude Code, the Wiremap plugi
 Pick the mode:
 
 - **Extract**: the user asks for a model and the repository has no `wiremap/`, or asks for the model to be rebuilt.
-- **Update**: `wiremap/` exists and the code has changed since the model last matched it.
+- **Update**: `wiremap/` exists and the code has changed since the model last matched it. A proposal of a change not built yet follows Planned in [extraction.md](extraction.md).
 - **PR report**: the user wants to know what a pull request changes in the architecture and the repository has no `wiremap/`. When it has one and the PR changes `wiremap/`, take the commits and unpack them as in steps 1 and 2, run `wiremap check --root <tmp>/head`, then `wiremap report --base <tmp>/base --root <tmp>/head`. When it has one and the PR doesn't change it, run Update on the PR's branch with the PR's base commit as its base: its last step prints the report.
 
 The model is **reproducible**: two agents extracting the same commit write the same model. When a rule in [extraction.md](extraction.md) settles a choice, follow it even where you would choose otherwise. When no rule settles it, make the choice and record it as a **judgment call**: one line naming the fact it affects and why. Judgment calls and the topology you used go in your final message, or in the PR description when you write one, never in a file under `wiremap/`.
@@ -41,6 +41,7 @@ The model is edited, never re-extracted. Every fact the change doesn't touch sta
    - the line is gone or no longer makes the fact: replace it with the line that makes the fact now, chosen by the anchor rules. When no line makes it any more, the fact is gone: remove the node, edge, tech or member with its anchors.
 4. **Find what's new.** In every changed file that belongs to a node (its code, its build files, its configuration in the topology), that declares a workload, or that defines what an edge carries (a schema, a shared message type), apply the extraction rules.
    - A new workload is a new node, extracted in full: name, tech, edges, data, groups.
+   - A workload or an edge the model has as `planned` that the code now makes is not new: make it built, as Planned in extraction.md says.
    - An edge is new only when the model has no edge with the same source, kind and target. Otherwise bring the existing edge's data and `via` to what the code now makes them.
    - A node that only read a store and now changes it gets `write` in place of `read`, and the reverse when it stops changing it.
    - A change to a node's build file or image re-checks its tech.
@@ -51,7 +52,7 @@ The model is edited, never re-extracted. Every fact the change doesn't touch sta
    - Repeat until nothing more is removed.
    - Keep each remaining data entry as it is. Its schema stays while the file still exists and still holds its `#Name`, even when the new edges reach the entity through another protocol. When every edge that carried it at base is removed or changed, or the change edits the type it is about, re-check its sensitivity at head.
 6. Run `wiremap fmt`, then `wiremap check`. Fix every problem it reports and run `check` again, until it prints nothing or only rule problems.
-7. Run `wiremap report --base <tmp>` and end with its output and the judgment calls.
+7. Run `wiremap report --base <tmp>` and end with its output, the nodes and edges still `planned` (the change didn't build them), and the judgment calls.
 
 ## PR report
 

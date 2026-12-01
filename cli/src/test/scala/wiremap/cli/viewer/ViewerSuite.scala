@@ -6,8 +6,8 @@ class ViewerSuite extends munit.FunSuite {
 
   // The page's data: the one JSON value the template's script starts from.
   private def data(page: String): String = {
-    val start = page.indexOf("const D = ") + "const D = ".length
-    page.slice(start, page.indexOf(";\nconst NS", start))
+    val start = page.indexOf("const EMBEDDED = ") + "const EMBEDDED = ".length
+    page.slice(start, page.indexOf(";\nconst LINK", start))
   }
 
   private def str(s: String): String = Json.str(s).render
@@ -35,8 +35,10 @@ class ViewerSuite extends munit.FunSuite {
   }
 
   test("the page loads nothing from outside: two inline scripts, no links, and the fonts embedded") {
-    // One in the head that applies the saved theme before the first paint, and the page's own.
-    assertEquals("<script>".r.findAllIn(specPage).size, 2)
+    // One in the head that applies the saved theme before the first paint, and the page's own, a module so that it can wait for a link's
+    // data.
+    assertEquals("<script>".r.findAllIn(specPage).size, 1)
+    assertEquals("<script type=\"module\">".r.findAllIn(specPage).size, 1)
     assertEquals("<script".r.findAllIn(specPage).size, 2)
     assert(!specPage.contains("<script src"))
     assert(!specPage.contains("<link"))
@@ -283,6 +285,98 @@ class ViewerSuite extends munit.FunSuite {
       // A removed edge is drawn only on the Change tab's layouts.
       List("hc", "vc").foreach(k => assert(s"\"id\":\"a call a\",.*?\"$k\":\\{\"d\":\"M".r.findFirstIn(json).nonEmpty, s"$head: $json"))
     }
+  }
+
+  // The rules the edge with this id breaks, as the page has them.
+  private def breaks(json: String, id: String): Option[String] =
+    s"\"id\":\"$id\",.*?\"breaks\":(\\[[^\\]]*\\])".r.findFirstMatchIn(json).map(_.group(1))
+
+  test("each edge carries the rules of the head it breaks, found from the model alone, and none without rules") {
+    val model = Models.model(
+      """service orders {
+        |  call carrier : customer
+        |  call payments : card
+        |  write orders-db : customer
+        |}
+        |service shipping {
+        |  call carrier : customer
+        |}
+        |store orders-db
+        |external carrier outside
+        |external payments outside
+        |
+        |data card sensitive payment
+        |data customer sensitive pii
+        |
+        |rule no call to any external carrying any pii except from shipping to carrier
+        |rule no edge from orders carrying any pii except to orders-db
+        |""".stripMargin
+    )
+    // No evidence and no repository: the rules are evaluated on the model.
+    val json  = data(Viewer.page(model, Models.evidence("")))
+    assertEquals(
+      breaks(json, "orders call carrier"),
+      Some(
+        """["rule no call to any external carrying any pii except from shipping to carrier","rule no edge from orders carrying any pii except to orders-db"]"""
+      )
+    )
+    assertEquals(breaks(json, "orders call payments"), Some("[]"))
+    assertEquals(breaks(json, "orders write orders-db"), Some("[]"))
+    assertEquals(breaks(json, "shipping call carrier"), Some("[]"))
+    val plain = data(Viewer.page(base, Models.evidence("")))
+    assert(!plain.contains("\"breaks\":[\""), plain)
+    assertEquals("\"breaks\":\\[\\]".r.findAllIn(plain).size, 4)
+  }
+
+  test("with a base, the head's edges carry the rules they break, and what the head removed breaks none") {
+    val json = data(Viewer.page(head.copy(rules = head.rules ++ Models.model("rule no write\n").rules), Models.evidence(""), Some(base)))
+    assertEquals(breaks(json, "checkout write orders-db"), Some("""["rule no write"]"""))
+    assertEquals(change(json, "checkout write orders-db"), Some("add"))
+    assertEquals(breaks(json, "legacy write orders-db"), Some("[]"))
+    assertEquals(change(json, "legacy write orders-db"), Some("del"))
+  }
+
+  // The payload of a link's fragment: base64url, then raw deflate, then UTF-8.
+  // A stream cut short fails with an EOFException.
+  private def payload(fragment: String): String = {
+    val bytes    = new java.io.ByteArrayInputStream(java.util.Base64.getUrlDecoder.decode(fragment))
+    val inflater = new java.util.zip.Inflater(true)
+    try new String(new java.util.zip.InflaterInputStream(bytes, inflater).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+    finally inflater.end()
+  }
+
+  test("a link carries the page's data, deflated in base64url, with the wiremap that made it and the data's format") {
+    val viewer   = "https://example.com/view/"
+    val change   = Viewer.link(viewer, "1.2.3", head, Models.evidence(""), Some(base))
+    assert(change.startsWith(viewer + "#"), change)
+    assert(change.endsWith("~change"), change)
+    val fragment = change.stripPrefix(viewer + "#").stripSuffix("~change")
+    assert(fragment.forall(c => c.isLetterOrDigit || c == '-' || c == '_'), fragment)
+    assertEquals(
+      payload(fragment),
+      s"""{"wiremap":"1.2.3","format":${Viewer.Format},"page":${data(Viewer.page(head, Models.evidence(""), Some(base)))}}"""
+    )
+    val map      = Viewer.link(viewer, "1.2.3", head, Models.evidence(""))
+    assert(map.endsWith("~map"), map)
+    assert(payload(map.stripPrefix(viewer + "#").stripSuffix("~map")).endsWith(s""""page":${data(Viewer.page(head, Models.evidence("")))}}"""))
+  }
+
+  test("the hosted viewer holds no data, knows its data's format, and loads nothing from outside") {
+    val page = Viewer.hosted
+    assert(page.contains("const EMBEDDED = /*__DATA__*/null;\nconst LINK"), page.take(200))
+    assert(page.contains(s"const FORMAT = ${Viewer.Format};"))
+    assert(specPage.contains(s"const FORMAT = ${Viewer.Format};"))
+    assert(!page.contains("<script src") && !page.contains("<link"))
+    assert(!"(?i)(src|href)=\"(https?:)?//".r.findFirstIn(page).isDefined)
+  }
+
+  test("the docs site hosts the viewer of this build: scripts/docs-demo.sh writes it") {
+    val root   = Iterator
+      .iterate(java.nio.file.Paths.get("").toAbsolutePath)(_.getParent)
+      .takeWhile(_ != null)
+      .find(p => java.nio.file.Files.exists(p.resolve("build.sbt")))
+    val hosted = root.map(_.resolve("docs/public/view/index.html")).filter(java.nio.file.Files.exists(_)).map(java.nio.file.Files.readString)
+    assert(hosted.contains(Viewer.hosted), "docs/public/view/index.html is missing or stale: run scripts/docs-demo.sh")
   }
 
   test("a node's tech anchors are those that repeat its tech") {

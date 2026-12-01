@@ -185,21 +185,22 @@ class MainSuite extends munit.FunSuite {
 
   private val headModel = model.replace("data order\n", "data order sensitive pii\n")
 
+  private val headReport =
+    """# Architecture change
+      |
+      |1 data entry changed.
+      |
+      |## Data
+      |
+      |- changed `data order sensitive pii`
+      |  - sensitivity: none → `pii`
+      |""".stripMargin
+
   test("report prints the change from the base to the head in Markdown, the same bytes every time") {
-    val base     = repository()
-    val head     = repository(model = headModel)
-    val expected =
-      """# Architecture change
-        |
-        |1 data entry changed.
-        |
-        |## Data
-        |
-        |- changed `data order sensitive pii`
-        |  - sensitivity: none → `pii`
-        |""".stripMargin
-    assertEquals(run(head, "report", "--base", base.toString), Result(0, expected, "", Nil))
-    assertEquals(run(base, "report", "--base", base.toString, "--root", head.toString), Result(0, expected, "", Nil))
+    val base = repository()
+    val head = repository(model = headModel)
+    assertEquals(run(head, "report", "--base", base.toString), Result(0, headReport, "", Nil))
+    assertEquals(run(base, "report", "--base", base.toString, "--root", head.toString), Result(0, headReport, "", Nil))
   }
 
   test("report from a base without wiremap/ reports everything as added") {
@@ -278,5 +279,31 @@ class MainSuite extends munit.FunSuite {
     assertEquals(result.code, 1)
     assertEquals(result.err, "wiremap/model.txt: the file does not exist\nwiremap/evidence.txt: the file does not exist\n")
     assert(!Files.exists(cwd.resolve("wiremap.html")))
+  }
+
+  test("report --link ends with a link that opens the change in the hosted viewer, which WIREMAP_VIEWER_URL can point elsewhere") {
+    val base   = repository()
+    val head   = repository(model = headModel)
+    val result = run(head, "report", "--base", base.toString, "--link")
+    assertEquals(result.code, 0)
+    assert(result.out.startsWith(headReport + "\n[Open in the viewer](https://ghostdogpr.github.io/wiremap/view/#"), result.out)
+    assert(result.out.endsWith("~change)\n"), result.out)
+    val local  = runWith(Map("CI" -> "true", "WIREMAP_VIEWER_URL" -> "http://localhost:5179/view/"), head, "report", "--base", base.toString, "--link")
+    assert(local.out.contains("](http://localhost:5179/view/#"), local.out)
+  }
+
+  test("view --link prints the link instead of writing a page, on the Map without a base, never opens it, and doesn't take --out") {
+    val root  = repository()
+    // Without CI or --no-open, which keep a page closed: printing a link opens nothing.
+    val plain = runWith(Map.empty, root, "view", "--link")
+    assertEquals(plain.code, 0)
+    assertEquals(plain.opened, Nil)
+    assert(plain.out.startsWith("https://ghostdogpr.github.io/wiremap/view/#") && plain.out.endsWith("~map\n"), plain.out)
+    assert(run(root, "view", "--link", "--base", repository().toString).out.endsWith("~change\n"))
+    assert(!Files.exists(root.resolve("wiremap.html")))
+    assertEquals(
+      run(root, "view", "--link", "--out", "x.html"),
+      Result(2, "", "wiremap: --link prints a link and writes no page, so it doesn't take --out\n", Nil)
+    )
   }
 }

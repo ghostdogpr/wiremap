@@ -13,6 +13,10 @@ wiremap/model.txt:7: shipping call carrier breaks `rule no call to any external 
 1 problem
 ```
 
+The viewer draws an edge that breaks a rule in the warning colour, and names the rule in the panel of either of its nodes:
+
+<WiremapDemo page="bookshop-violation" view="map" />
+
 Change the code, or, since a carrier needs the address, ask for an exception:
 
 > Allow shipping to send personal data to the carrier.

@@ -45,7 +45,7 @@ try {
   --sens-pii: #c38bff;
   --sens-secret: #ff6b6b;
   --sens-none: #9fe8ff;
-  --add: #5ee38a; --del: #ff6b6b; --mod: #ff9b42;
+  --add: #5ee38a; --del: #ff6b6b; --mod: #ff9b42; --warn: #ffd43b;
   --g0: #e8a76b; --g1: #7fcf9f; --g2: #86b4f0; --g3: #d99be0;
   --glow-a: .55;
   --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 8px 24px rgba(0,0,0,.35);
@@ -58,7 +58,7 @@ try {
     --edge: #c9cfdb; --edge-2: #aeb6c6; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc;
     --k-service: #4b5fe0; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
     --sens-payment: #d6405c; --sens-pii: #8d45dc; --sens-secret: #d93d3d; --sens-none: #0b7fb0;
-    --add: #17a052; --del: #d93d3d; --mod: #d8670c;
+    --add: #17a052; --del: #d93d3d; --mod: #d8670c; --warn: #b88a00;
     --g0: #b9651c; --g1: #23864f; --g2: #2d6cc2; --g3: #a23fae;
     --glow-a: .28; --shadow: 0 1px 2px rgba(20,25,40,.06), 0 6px 18px rgba(20,25,40,.07);
   }
@@ -70,7 +70,7 @@ try {
   --edge: #c9cfdb; --edge-2: #aeb6c6; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc;
   --k-service: #4b5fe0; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
   --sens-payment: #d6405c; --sens-pii: #8d45dc; --sens-secret: #d93d3d; --sens-none: #0b7fb0;
-  --add: #17a052; --del: #d93d3d; --mod: #d8670c;
+  --add: #17a052; --del: #d93d3d; --mod: #d8670c; --warn: #b88a00;
   --g0: #b9651c; --g1: #23864f; --g2: #2d6cc2; --g3: #a23fae;
   --glow-a: .28; --shadow: 0 1px 2px rgba(20,25,40,.06), 0 6px 18px rgba(20,25,40,.07);
 }
@@ -208,6 +208,13 @@ a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
 .note { margin-top: 5px; font-size: 12.5px; color: var(--muted); }
 .note b { color: var(--fg-2); font-weight: 500; }
 .rule { font-family: "Geist Mono", monospace; font-size: 12px; color: var(--fg-2); overflow-wrap: anywhere; }
+/* an edge that breaks a rule, and the rules it breaks */
+.eitem.broken { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.breaks { margin-top: 7px; display: flex; flex-direction: column; gap: 4px; }
+.brk { display: flex; align-items: flex-start; gap: 7px; }
+.brk svg, .warnico { flex: none; overflow: visible; }
+.brk svg { margin-top: 2px; }
+.warnico { vertical-align: -1px; margin-right: 5px; }
 .kv { display: grid; grid-template-columns: 92px 1fr; gap: 6px 10px; font-size: 13px; margin: 14px 0 0; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; min-width: 0; color: var(--fg-2); word-break: break-word; }
@@ -258,6 +265,7 @@ a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
 .edge.planned .line { stroke-dasharray: 1.5 4; }
 .edge.planned { opacity: .7; }
 .pipe .line, .legend .lgflow { stroke-dasharray: 5 6; animation: flow 1.1s linear infinite; } /* the moving dashes are what marks a channel edge */
+.pipe.planned .line { stroke-dasharray: 1.5 4; }
 @keyframes flow { to { stroke-dashoffset: -11; } }
 
 .group .gbox { fill: color-mix(in srgb, var(--gc) 7%, transparent); stroke: color-mix(in srgb, var(--gc) 30%, transparent); stroke-width: 1; transition: fill .3s, stroke .3s; }
@@ -296,6 +304,19 @@ a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
 .changemode .node.untouched { opacity: .5; }
 .changemode .group.added .gbox { stroke: color-mix(in srgb, var(--add) 70%, transparent); }
 .changemode .group.changed .gbox { stroke: color-mix(in srgb, var(--mod) 70%, transparent); stroke-dasharray: 5 4; }
+
+/* an edge that breaks a rule, on the Map and Change tabs: in the warning colour, whatever else it is, with a warning sign at its middle */
+.edge .warnmark { display: none; }
+.warnmark .tri { fill: var(--warn); stroke: var(--bg); stroke-width: 1.4; stroke-linejoin: round; }
+.warnmark .bang { fill: none; stroke: var(--bg); stroke-width: 1.6; stroke-linecap: round; }
+#g:not(.datamode):not(.before) .edge.broken .warnmark { display: inline; }
+#g:not(.datamode):not(.before) .edge.broken .line { stroke: var(--warn); stroke-width: 1.8; }
+#g:not(.datamode):not(.before) .edge.broken.hot .line { stroke-width: 2.6; }
+#g:not(.datamode):not(.before) .edge.broken .head { fill: var(--warn); }
+#g:not(.datamode):not(.before) .edge.k-read.broken .head { stroke: var(--warn); }
+#g:not(.datamode):not(.before) .edge.broken .glow { stroke: var(--warn); opacity: calc(var(--glow-a) * .45); }
+#g:not(.datamode):not(.before) .edge.broken.lit .glow, #g:not(.datamode):not(.before) .edge.broken.hot .glow { opacity: calc(var(--glow-a) * .9); }
+#g:not(.before).changemode .edge.broken.untouched { opacity: 1; }
 
 /* data tab */
 .datamode .edge.carry .line { stroke: var(--dc); stroke-width: 2.2; stroke-dasharray: 6 7; animation: flowcarry .9s linear infinite; }
@@ -385,9 +406,69 @@ svg.dim .edge.lit { opacity: 1; }
   </section>
   <aside class="panel" id="panel" aria-live="polite"></aside>
 </main>
-<script>
+<script type="module">
 "use strict";
-const D = {"box":{"h":[1048.3,389.2],"v":[360,751.2],"hc":[1048.3,389.2],"vc":[360,751.2]},"nodes":[{"id":"orders","kind":"service","name":null,"tech":"go","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"orders:"}],"techAnchors":[{"file":"services/orders/go.mod","snippet":"go 1.23"}],"h":{"x":358.1,"y":100,"hw":68},"v":{"x":121.3,"y":258.7,"hw":16},"hc":{"x":358.1,"y":100,"hw":68},"vc":{"x":121.3,"y":258.7,"hw":16},"ch":null},{"id":"shipping","kind":"service","name":null,"tech":"java","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"shipping:"}],"techAnchors":[{"file":"services/shipping/pom.xml","snippet":"\u003cmaven.compiler.release\u003e21\u003c/maven.compiler.release\u003e"}],"h":{"x":770.2,"y":202,"hw":68},"v":{"x":112.5,"y":578.6,"hw":16},"hc":{"x":770.2,"y":202,"hw":68},"vc":{"x":112.5,"y":578.6,"hw":16},"ch":"add"},{"id":"web","kind":"service","name":null,"tech":"typescript","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"web:"}],"techAnchors":[{"file":"web/package.json","snippet":"\"typescript\": \"^5.6.0\""}],"h":{"x":186.1,"y":100,"hw":68},"v":{"x":200.2,"y":141.3,"hw":16},"hc":{"x":186.1,"y":100,"hw":68},"vc":{"x":200.2,"y":141.3,"hw":16},"ch":null},{"id":"orders-db","kind":"store","name":null,"tech":"postgres","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"orders-db:"}],"techAnchors":[{"file":"deploy/compose.yaml","snippet":"image: postgres:17"}],"h":{"x":572.8,"y":64,"hw":60},"v":{"x":190.2,"y":258.7,"hw":17},"hc":{"x":572.8,"y":64,"hw":60},"vc":{"x":190.2,"y":258.7,"hw":17},"ch":null},{"id":"order-placed","kind":"channel","name":null,"tech":"kafka","presence":"built","anchors":[{"file":"deploy/topics.yaml","snippet":"- name: order-placed"}],"techAnchors":[{"file":"deploy/compose.yaml","snippet":"image: apache/kafka:3.9.0"}],"h":{"x":572.8,"y":231,"hw":9},"v":{"x":173,"y":497,"hw":7.5},"hc":{"x":572.8,"y":231,"hw":9},"vc":{"x":173,"y":497,"hw":7.5},"ch":"add"},{"id":"carrier","kind":"external","name":null,"tech":null,"presence":"outside","anchors":[],"techAnchors":[],"h":{"x":956.3,"y":228.8,"hw":68},"v":{"x":112.5,"y":694.1,"hw":16},"hc":{"x":956.3,"y":228.8,"hw":68},"vc":{"x":112.5,"y":694.1,"hw":16},"ch":"add"},{"id":"payment-provider","kind":"external","name":null,"tech":null,"presence":"outside","anchors":[],"techAnchors":[],"h":{"x":572.8,"y":346.2,"hw":79},"v":{"x":168.7,"y":381.3,"hw":16},"hc":{"x":572.8,"y":346.2,"hw":79},"vc":{"x":168.7,"y":381.3,"hw":16},"ch":null},{"id":"user","kind":"actor","name":null,"tech":null,"presence":"built","anchors":[],"techAnchors":[],"h":{"x":46,"y":126.8,"hw":22},"v":{"x":201.8,"y":36,"hw":16},"hc":{"x":46,"y":126.8,"hw":22},"vc":{"x":201.8,"y":36,"hw":16},"ch":null}],"edges":[{"id":"orders call payment-provider","src":"orders","kind":"call","tgt":"payment-provider","planned":false,"via":null,"data":["card"],"anchors":[{"file":"services/orders/payment.go","snippet":"client := payments.NewClient(cfg.PaymentProviderURL)"},{"file":"deploy/orders.env","snippet":"PAYMENT_PROVIDER_URL=https://api.payments.example.com/v2"}],"h":{"d":"M426.1,110 L428.1,110 C454,110 454,346.2 479.8,346.2 L493.8,346.2","head":"M493.8,346.2 L486.8,349.6 L486.8,342.8 Z"},"v":{"d":"M126.3,306.2 L126.3,322.2 C126.3,340.7 168.7,340.7 168.7,359.3 L168.7,365.3","head":"M168.7,365.3 L165.3,358.3 L172.1,358.3 Z"},"hc":{"d":"M426.1,110 L428.1,110 C454,110 454,346.2 479.8,346.2 L493.8,346.2","head":"M493.8,346.2 L486.8,349.6 L486.8,342.8 Z"},"vc":{"d":"M126.3,306.2 L126.3,322.2 C126.3,340.7 168.7,340.7 168.7,359.3 L168.7,365.3","head":"M168.7,365.3 L165.3,358.3 L172.1,358.3 Z"},"ch":null},{"id":"orders write orders-db","src":"orders","kind":"write","tgt":"orders-db","planned":false,"via":null,"data":["customer","order"],"anchors":[{"file":"services/orders/store.go","snippet":"db, err := sql.Open(\"pgx\", cfg.DatabaseURL)"},{"file":"deploy/orders.env","snippet":"DATABASE_URL=postgres://orders-db:5432/orders"}],"h":{"d":"M426.1,90 L428.1,90 C454,90 454,64 479.8,64 L512.8,64","head":"M512.8,64 L505.8,67.4 L505.8,60.6 Z"},"v":{"d":"M139.3,258.7 L171.2,258.7","head":"M171.2,258.7 L164.2,262.1 L164.2,255.3 Z"},"hc":{"d":"M426.1,90 L428.1,90 C454,90 454,64 479.8,64 L512.8,64","head":"M512.8,64 L505.8,67.4 L505.8,60.6 Z"},"vc":{"d":"M139.3,258.7 L171.2,258.7","head":"M171.2,258.7 L164.2,262.1 L164.2,255.3 Z"},"ch":null},{"id":"orders publish order-placed","src":"orders","kind":"publish","tgt":"order-placed","planned":false,"via":null,"data":["customer","order"],"anchors":[{"file":"services/orders/events.go","snippet":"Topic: \"order-placed\","}],"h":{"d":"M426.1,100 L428.1,100 C454,100 454,231 479.8,231 L562.3,231","head":"M562.3,231 L555.3,234.4 L555.3,227.6 Z"},"v":{"d":"M116.3,306.2 L116.3,322.2 C116.3,335.7 102.1,335.7 102.1,359.3 L102.1,424.4 C102.1,444.7 173,444.7 173,465 L173,488","head":"M173,488 L169.6,481 L176.4,481 Z"},"hc":{"d":"M426.1,100 L428.1,100 C454,100 454,231 479.8,231 L562.3,231","head":"M562.3,231 L555.3,234.4 L555.3,227.6 Z"},"vc":{"d":"M116.3,306.2 L116.3,322.2 C116.3,335.7 102.1,335.7 102.1,359.3 L102.1,424.4 C102.1,444.7 173,444.7 173,465 L173,488","head":"M173,488 L169.6,481 L176.4,481 Z"},"ch":"add"},{"id":"shipping call carrier","src":"shipping","kind":"call","tgt":"carrier","planned":false,"via":null,"data":["customer","order"],"anchors":[{"file":"services/shipping/src/main/java/bookshop/shipping/CarrierClient.java","snippet":"URI.create(config.carrierUrl())"},{"file":"deploy/shipping.env","snippet":"CARRIER_URL=https://api.carrier.example.com"}],"h":{"d":"M838.2,202 L852.2,202 C869.2,202 869.2,228.8 886.3,228.8 L888.3,228.8","head":"M888.3,228.8 L881.3,232.2 L881.3,225.4 Z"},"v":{"d":"M112.5,626.1 L112.5,678.1","head":"M112.5,678.1 L109.1,671.1 L115.9,671.1 Z"},"hc":{"d":"M838.2,202 L852.2,202 C869.2,202 869.2,228.8 886.3,228.8 L888.3,228.8","head":"M888.3,228.8 L881.3,232.2 L881.3,225.4 Z"},"vc":{"d":"M112.5,626.1 L112.5,678.1","head":"M112.5,678.1 L109.1,671.1 L115.9,671.1 Z"},"ch":"add"},{"id":"shipping consume order-placed","src":"shipping","kind":"consume","tgt":"order-placed","planned":false,"via":null,"data":["customer","order"],"anchors":[{"file":"services/shipping/src/main/java/bookshop/shipping/OrderListener.java","snippet":"@KafkaListener(topics = \"order-placed\")"}],"h":{"d":"M583.3,231 L665.8,231 C683,231 683,202 700.2,202 L702.2,202","head":"M702.2,202 L695.2,205.4 L695.2,198.6 Z"},"v":{"d":"M173,506 L173,517.5 C173,537.1 112.5,537.1 112.5,556.6 L112.5,562.6","head":"M112.5,562.6 L109.1,555.6 L115.9,555.6 Z"},"hc":{"d":"M583.3,231 L665.8,231 C683,231 683,202 700.2,202 L702.2,202","head":"M702.2,202 L695.2,205.4 L695.2,198.6 Z"},"vc":{"d":"M173,506 L173,517.5 C173,537.1 112.5,537.1 112.5,556.6 L112.5,562.6","head":"M112.5,562.6 L109.1,555.6 L115.9,555.6 Z"},"ch":"add"},{"id":"web call orders","src":"web","kind":"call","tgt":"orders","planned":false,"via":null,"data":["card","customer","order"],"anchors":[{"file":"web/src/api/orders.ts","snippet":"const ordersUrl = process.env.ORDERS_URL ?? \"http://orders:8080\";"}],"h":{"d":"M254.1,100 L290.1,100","head":"M290.1,100 L283.1,103.4 L283.1,96.6 Z"},"v":{"d":"M200.2,188.8 L200.2,194.8 C200.2,215.7 121.3,215.7 121.3,236.7 L121.3,242.7","head":"M121.3,242.7 L117.9,235.7 L124.7,235.7 Z"},"hc":{"d":"M254.1,100 L290.1,100","head":"M290.1,100 L283.1,103.4 L283.1,96.6 Z"},"vc":{"d":"M200.2,188.8 L200.2,194.8 C200.2,215.7 121.3,215.7 121.3,236.7 L121.3,242.7","head":"M121.3,242.7 L117.9,235.7 L124.7,235.7 Z"},"ch":null},{"id":"user call web","src":"user","kind":"call","tgt":"web","planned":false,"via":null,"data":["card","customer","order"],"anchors":[{"file":"deploy/ingress.yaml","snippet":"service: web"}],"h":{"d":"M68,126.8 L70,126.8 C87.1,126.8 87.1,100 104.1,100 L118.1,100","head":"M118.1,100 L111.1,103.4 L111.1,96.6 Z"},"v":{"d":"M201.8,73.1 L201.8,79.1 C201.8,94.2 200.2,94.2 200.2,109.3 L200.2,125.3","head":"M200.2,125.3 L196.8,118.3 L203.6,118.3 Z"},"hc":{"d":"M68,126.8 L70,126.8 C87.1,126.8 87.1,100 104.1,100 L118.1,100","head":"M118.1,100 L111.1,103.4 L111.1,96.6 Z"},"vc":{"d":"M201.8,73.1 L201.8,79.1 C201.8,94.2 200.2,94.2 200.2,109.3 L200.2,125.3","head":"M200.2,125.3 L196.8,118.3 L203.6,118.3 Z"},"ch":null}],"data":[{"id":"card","sensitive":"payment","schema":null,"from":[],"ch":null},{"id":"customer","sensitive":"pii","schema":null,"from":[],"ch":null},{"id":"order","sensitive":null,"schema":null,"from":[],"ch":null}],"groups":[{"id":"checkout","members":["orders","orders-db","web"],"groups":[],"nodes":["orders","orders-db","web"],"anchors":[{"file":"docs/teams.md","snippet":"The checkout team runs web, orders and orders-db."}],"memberAnchors":[],"h":{"box":[106.1,24,557.7,113],"name":[118.1,52]},"v":{"box":[89.4,115.3,154.4,200.9],"name":[99.4,135.3]},"hc":{"box":[106.1,24,557.7,113],"name":[118.1,52]},"vc":{"box":[89.4,115.3,154.4,200.9],"name":[99.4,135.3]},"ch":null},{"id":"fulfilment","members":["order-placed","shipping"],"groups":[],"nodes":["order-placed","shipping"],"anchors":[{"file":"docs/teams.md","snippet":"The fulfilment team runs shipping and the order-placed topic."}],"memberAnchors":[],"h":{"box":[481.8,165,368.3,130.2],"name":[493.8,193]},"v":{"box":[75.2,471,209.6,165.1],"name":[85.2,491]},"hc":{"box":[481.8,165,368.3,130.2],"name":[493.8,193]},"vc":{"box":[75.2,471,209.6,165.1],"name":[85.2,491]},"ch":"add"}],"change":{"rules":{"added":["rule no call from group fulfilment to group checkout","rule no call to any external carrying any pii except from shipping to carrier"],"removed":["rule no call to any external carrying any pii"]}}};
+// The version of the page's data, which a link carries with the wiremap that made it.
+const FORMAT = 1;
+// A page that wiremap writes holds its data. The viewer the docs site hosts holds none: it reads the data from the link's fragment,
+// `#<data>` then `~<route>`, which the browser never sends to a server, and the route keeps the data in front of it.
+const EMBEDDED = {"box":{"h":[1048.3,389.2],"v":[360,751.2],"hc":[1048.3,389.2],"vc":[360,751.2]},"nodes":[{"id":"orders","kind":"service","name":null,"tech":"go","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"orders:"}],"techAnchors":[{"file":"services/orders/go.mod","snippet":"go 1.23"}],"h":{"x":358.1,"y":100,"hw":68},"v":{"x":121.3,"y":258.7,"hw":16},"hc":{"x":358.1,"y":100,"hw":68},"vc":{"x":121.3,"y":258.7,"hw":16},"ch":null},{"id":"shipping","kind":"service","name":null,"tech":"java","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"shipping:"}],"techAnchors":[{"file":"services/shipping/pom.xml","snippet":"\u003cmaven.compiler.release\u003e21\u003c/maven.compiler.release\u003e"}],"h":{"x":770.2,"y":202,"hw":68},"v":{"x":112.5,"y":578.6,"hw":16},"hc":{"x":770.2,"y":202,"hw":68},"vc":{"x":112.5,"y":578.6,"hw":16},"ch":"add"},{"id":"web","kind":"service","name":null,"tech":"typescript","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"web:"}],"techAnchors":[{"file":"web/package.json","snippet":"\"typescript\": \"^5.6.0\""}],"h":{"x":186.1,"y":100,"hw":68},"v":{"x":200.2,"y":141.3,"hw":16},"hc":{"x":186.1,"y":100,"hw":68},"vc":{"x":200.2,"y":141.3,"hw":16},"ch":null},{"id":"orders-db","kind":"store","name":null,"tech":"postgres","presence":"built","anchors":[{"file":"deploy/compose.yaml","snippet":"orders-db:"}],"techAnchors":[{"file":"deploy/compose.yaml","snippet":"image: postgres:17"}],"h":{"x":572.8,"y":64,"hw":60},"v":{"x":190.2,"y":258.7,"hw":17},"hc":{"x":572.8,"y":64,"hw":60},"vc":{"x":190.2,"y":258.7,"hw":17},"ch":null},{"id":"order-placed","kind":"channel","name":null,"tech":"kafka","presence":"built","anchors":[{"file":"deploy/topics.yaml","snippet":"- name: order-placed"}],"techAnchors":[{"file":"deploy/compose.yaml","snippet":"image: apache/kafka:3.9.0"}],"h":{"x":572.8,"y":231,"hw":9},"v":{"x":173,"y":497,"hw":7.5},"hc":{"x":572.8,"y":231,"hw":9},"vc":{"x":173,"y":497,"hw":7.5},"ch":"add"},{"id":"carrier","kind":"external","name":null,"tech":null,"presence":"outside","anchors":[],"techAnchors":[],"h":{"x":956.3,"y":228.8,"hw":68},"v":{"x":112.5,"y":694.1,"hw":16},"hc":{"x":956.3,"y":228.8,"hw":68},"vc":{"x":112.5,"y":694.1,"hw":16},"ch":"add"},{"id":"payment-provider","kind":"external","name":null,"tech":null,"presence":"outside","anchors":[],"techAnchors":[],"h":{"x":572.8,"y":346.2,"hw":79},"v":{"x":168.7,"y":381.3,"hw":16},"hc":{"x":572.8,"y":346.2,"hw":79},"vc":{"x":168.7,"y":381.3,"hw":16},"ch":null},{"id":"user","kind":"actor","name":null,"tech":null,"presence":"built","anchors":[],"techAnchors":[],"h":{"x":46,"y":126.8,"hw":22},"v":{"x":201.8,"y":36,"hw":16},"hc":{"x":46,"y":126.8,"hw":22},"vc":{"x":201.8,"y":36,"hw":16},"ch":null}],"edges":[{"id":"orders call payment-provider","src":"orders","kind":"call","tgt":"payment-provider","planned":false,"via":null,"data":["card"],"anchors":[{"file":"services/orders/payment.go","snippet":"client := payments.NewClient(cfg.PaymentProviderURL)"},{"file":"deploy/orders.env","snippet":"PAYMENT_PROVIDER_URL=https://api.payments.example.com/v2"}],"breaks":[],"h":{"d":"M426.1,110 L428.1,110 C454,110 454,346.2 479.8,346.2 L493.8,346.2","head":"M493.8,346.2 L486.8,349.6 L486.8,342.8 Z"},"v":{"d":"M126.3,306.2 L126.3,322.2 C126.3,340.7 168.7,340.7 168.7,359.3 L168.7,365.3","head":"M168.7,365.3 L165.3,358.3 L172.1,358.3 Z"},"hc":{"d":"M426.1,110 L428.1,110 C454,110 454,346.2 479.8,346.2 L493.8,346.2","head":"M493.8,346.2 L486.8,349.6 L486.8,342.8 Z"},"vc":{"d":"M126.3,306.2 L126.3,322.2 C126.3,340.7 168.7,340.7 168.7,359.3 L168.7,365.3","head":"M168.7,365.3 L165.3,358.3 L172.1,358.3 Z"},"ch":null},{"id":"orders write orders-db","src":"orders","kind":"write","tgt":"orders-db","planned":false,"via":null,"data":["customer","order"],"anchors":[{"file":"services/orders/store.go","snippet":"db, err := sql.Open(\"pgx\", cfg.DatabaseURL)"},{"file":"deploy/orders.env","snippet":"DATABASE_URL=postgres://orders-db:5432/orders"}],"breaks":[],"h":{"d":"M426.1,90 L428.1,90 C454,90 454,64 479.8,64 L512.8,64","head":"M512.8,64 L505.8,67.4 L505.8,60.6 Z"},"v":{"d":"M139.3,258.7 L171.2,258.7","head":"M171.2,258.7 L164.2,262.1 L164.2,255.3 Z"},"hc":{"d":"M426.1,90 L428.1,90 C454,90 454,64 479.8,64 L512.8,64","head":"M512.8,64 L505.8,67.4 L505.8,60.6 Z"},"vc":{"d":"M139.3,258.7 L171.2,258.7","head":"M171.2,258.7 L164.2,262.1 L164.2,255.3 Z"},"ch":null},{"id":"orders publish order-placed","src":"orders","kind":"publish","tgt":"order-placed","planned":false,"via":null,"data":["customer","order"],"anchors":[{"file":"services/orders/events.go","snippet":"Topic: \"order-placed\","}],"breaks":[],"h":{"d":"M426.1,100 L428.1,100 C454,100 454,231 479.8,231 L562.3,231","head":"M562.3,231 L555.3,234.4 L555.3,227.6 Z"},"v":{"d":"M116.3,306.2 L116.3,322.2 C116.3,335.7 102.1,335.7 102.1,359.3 L102.1,424.4 C102.1,444.7 173,444.7 173,465 L173,488","head":"M173,488 L169.6,481 L176.4,481 Z"},"hc":{"d":"M426.1,100 L428.1,100 C454,100 454,231 479.8,231 L562.3,231","head":"M562.3,231 L555.3,234.4 L555.3,227.6 Z"},"vc":{"d":"M116.3,306.2 L116.3,322.2 C116.3,335.7 102.1,335.7 102.1,359.3 L102.1,424.4 C102.1,444.7 173,444.7 173,465 L173,488","head":"M173,488 L169.6,481 L176.4,481 Z"},"ch":"add"},{"id":"shipping call carrier","src":"shipping","kind":"call","tgt":"carrier","planned":false,"via":null,"data":["customer","order"],"anchors":[{"file":"services/shipping/src/main/java/bookshop/shipping/CarrierClient.java","snippet":"URI.create(config.carrierUrl())"},{"file":"deploy/shipping.env","snippet":"CARRIER_URL=https://api.carrier.example.com"}],"breaks":[],"h":{"d":"M838.2,202 L852.2,202 C869.2,202 869.2,228.8 886.3,228.8 L888.3,228.8","head":"M888.3,228.8 L881.3,232.2 L881.3,225.4 Z"},"v":{"d":"M112.5,626.1 L112.5,678.1","head":"M112.5,678.1 L109.1,671.1 L115.9,671.1 Z"},"hc":{"d":"M838.2,202 L852.2,202 C869.2,202 869.2,228.8 886.3,228.8 L888.3,228.8","head":"M888.3,228.8 L881.3,232.2 L881.3,225.4 Z"},"vc":{"d":"M112.5,626.1 L112.5,678.1","head":"M112.5,678.1 L109.1,671.1 L115.9,671.1 Z"},"ch":"add"},{"id":"shipping consume order-placed","src":"shipping","kind":"consume","tgt":"order-placed","planned":false,"via":null,"data":["customer","order"],"anchors":[{"file":"services/shipping/src/main/java/bookshop/shipping/OrderListener.java","snippet":"@KafkaListener(topics = \"order-placed\")"}],"breaks":[],"h":{"d":"M583.3,231 L665.8,231 C683,231 683,202 700.2,202 L702.2,202","head":"M702.2,202 L695.2,205.4 L695.2,198.6 Z"},"v":{"d":"M173,506 L173,517.5 C173,537.1 112.5,537.1 112.5,556.6 L112.5,562.6","head":"M112.5,562.6 L109.1,555.6 L115.9,555.6 Z"},"hc":{"d":"M583.3,231 L665.8,231 C683,231 683,202 700.2,202 L702.2,202","head":"M702.2,202 L695.2,205.4 L695.2,198.6 Z"},"vc":{"d":"M173,506 L173,517.5 C173,537.1 112.5,537.1 112.5,556.6 L112.5,562.6","head":"M112.5,562.6 L109.1,555.6 L115.9,555.6 Z"},"ch":"add"},{"id":"web call orders","src":"web","kind":"call","tgt":"orders","planned":false,"via":null,"data":["card","customer","order"],"anchors":[{"file":"web/src/api/orders.ts","snippet":"const ordersUrl = process.env.ORDERS_URL ?? \"http://orders:8080\";"}],"breaks":[],"h":{"d":"M254.1,100 L290.1,100","head":"M290.1,100 L283.1,103.4 L283.1,96.6 Z"},"v":{"d":"M200.2,188.8 L200.2,194.8 C200.2,215.7 121.3,215.7 121.3,236.7 L121.3,242.7","head":"M121.3,242.7 L117.9,235.7 L124.7,235.7 Z"},"hc":{"d":"M254.1,100 L290.1,100","head":"M290.1,100 L283.1,103.4 L283.1,96.6 Z"},"vc":{"d":"M200.2,188.8 L200.2,194.8 C200.2,215.7 121.3,215.7 121.3,236.7 L121.3,242.7","head":"M121.3,242.7 L117.9,235.7 L124.7,235.7 Z"},"ch":null},{"id":"user call web","src":"user","kind":"call","tgt":"web","planned":false,"via":null,"data":["card","customer","order"],"anchors":[{"file":"deploy/ingress.yaml","snippet":"service: web"}],"breaks":[],"h":{"d":"M68,126.8 L70,126.8 C87.1,126.8 87.1,100 104.1,100 L118.1,100","head":"M118.1,100 L111.1,103.4 L111.1,96.6 Z"},"v":{"d":"M201.8,73.1 L201.8,79.1 C201.8,94.2 200.2,94.2 200.2,109.3 L200.2,125.3","head":"M200.2,125.3 L196.8,118.3 L203.6,118.3 Z"},"hc":{"d":"M68,126.8 L70,126.8 C87.1,126.8 87.1,100 104.1,100 L118.1,100","head":"M118.1,100 L111.1,103.4 L111.1,96.6 Z"},"vc":{"d":"M201.8,73.1 L201.8,79.1 C201.8,94.2 200.2,94.2 200.2,109.3 L200.2,125.3","head":"M200.2,125.3 L196.8,118.3 L203.6,118.3 Z"},"ch":null}],"data":[{"id":"card","sensitive":"payment","schema":null,"from":[],"ch":null},{"id":"customer","sensitive":"pii","schema":null,"from":[],"ch":null},{"id":"order","sensitive":null,"schema":null,"from":[],"ch":null}],"groups":[{"id":"checkout","members":["orders","orders-db","web"],"groups":[],"nodes":["orders","orders-db","web"],"anchors":[{"file":"docs/teams.md","snippet":"The checkout team runs web, orders and orders-db."}],"memberAnchors":[],"h":{"box":[106.1,24,557.7,113],"name":[118.1,52]},"v":{"box":[89.4,115.3,154.4,200.9],"name":[99.4,135.3]},"hc":{"box":[106.1,24,557.7,113],"name":[118.1,52]},"vc":{"box":[89.4,115.3,154.4,200.9],"name":[99.4,135.3]},"ch":null},{"id":"fulfilment","members":["order-placed","shipping"],"groups":[],"nodes":["order-placed","shipping"],"anchors":[{"file":"docs/teams.md","snippet":"The fulfilment team runs shipping and the order-placed topic."}],"memberAnchors":[],"h":{"box":[481.8,165,368.3,130.2],"name":[493.8,193]},"v":{"box":[75.2,471,209.6,165.1],"name":[85.2,491]},"hc":{"box":[481.8,165,368.3,130.2],"name":[493.8,193]},"vc":{"box":[75.2,471,209.6,165.1],"name":[85.2,491]},"ch":"add"}],"change":{"rules":{"added":["rule no call from group fulfilment to group checkout","rule no call to any external carrying any pii except from shipping to carrier"],"removed":["rule no call to any external carrying any pii"]}}};
+const LINK = EMBEDDED ? "" : location.hash.slice(1).split("~")[0];
+// The data a link carries: deflated JSON in base64url, with the wiremap that made it and its format. When the page can't read it, it says
+// why, and nothing else runs.
+async function linked(text) {
+  const run = "run <code>wiremap view</code> in the repository (with <code>--base</code> for a change)";
+  const fail = (h, p) => {
+    document.querySelector(".stage").remove();
+    for (const x of ["#tabs", "#pill", "#theme"]) document.querySelector(x).remove();
+    document.getElementById("qh").textContent = h;
+    document.getElementById("qp").innerHTML = p;
+    window.addEventListener("hashchange", () => location.reload()); // a link opened later in this tab
+    return new Promise(() => {}); // the page stops here
+  };
+  if (!text) return fail("Nothing to show", `This page shows the links that <code>wiremap report --link</code> and <code>wiremap view --link</code> print: the model travels in the link, after its <code>#</code>, and never leaves your browser. To see a repository's model, ${run}.`);
+  if (typeof DecompressionStream === "undefined") return fail("This browser can't open the link", `Open it in a recent Chrome, Edge, Firefox or Safari, or ${run}.`);
+  let x = null;
+  try {
+    const bytes = Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+    x = JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text());
+  } catch (e) { /* reported below */ }
+  const damaged = () => fail("The link is damaged", `Its data can't be read: it may have been cut short. Copy the whole link again, or ${run}.`);
+  if (!x || typeof x.format !== "number" || typeof x.wiremap !== "string") return damaged();
+  if (x.format !== FORMAT) {
+    const age = x.format > FORMAT ? "newer" : "older";
+    return fail("This viewer can't open the link", `The link was made by wiremap ${String(x.wiremap).replace(/[&<>"]/g, "")}, which is ${age} than this viewer. To open it, ${run}.`);
+  }
+  if (!valid(x.page)) return damaged();
+  return x.page;
+}
+// Anyone can make a link, so the page takes only data of the shape wiremap writes, whose words (kinds, presences, sensitivities,
+// changes) are the format's own: the page writes those into its HTML as they are.
+const WORDS = {
+  kind: ["actor", "service", "store", "channel", "external", "call", "read", "write", "publish", "consume"],
+  presence: ["built", "outside", "planned"], sensitive: [null, "secret", "payment", "pii"], ch: [null, "add", "del", "mod"],
+};
+function valid(page) {
+  const obj = x => x !== null && typeof x === "object" && !Array.isArray(x);
+  const words = x => Array.isArray(x) ? x.every(words) : !obj(x) || Object.entries(x).every(([k, v]) => (!Object.hasOwn(WORDS, k) || WORDS[k].includes(v)) && words(v));
+  const strs = xs => Array.isArray(xs) && xs.every(x => typeof x === "string");
+  const list = (xs, f) => Array.isArray(xs) && xs.every(x => obj(x) && typeof x.id === "string" && f(x));
+  const anchors = xs => Array.isArray(xs) && xs.every(a => obj(a) && (typeof a.known === "string" || typeof a.file === "string" && typeof a.snippet === "string"));
+  // A box for each layout: the wide and the narrow one, and with a base the Change tab's.
+  const box = k => Array.isArray(page.box[k]) && page.box[k].length === 2 && page.box[k].every(x => typeof x === "number");
+  if (!obj(page) || !obj(page.box) || !words(page) || !Array.isArray(page.nodes)) return false;
+  if (!["h", "v", ...(page.change ? ["hc", "vc"] : [])].every(box)) return false;
+  if (page.change && !(obj(page.change) && obj(page.change.rules) && strs(page.change.rules.added) && strs(page.change.rules.removed))) return false;
+  const ids = new Set(page.nodes.map(n => obj(n) && n.id));
+  return list(page.nodes, n => anchors(n.anchors) && anchors(n.techAnchors))
+    && list(page.edges, e => ids.has(e.src) && ids.has(e.tgt) && strs(e.data) && strs(e.breaks) && anchors(e.anchors))
+    && list(page.data, d => strs(d.from))
+    && list(page.groups, g => strs(g.members) && strs(g.groups) && strs(g.nodes) && anchors(g.anchors)
+      && Array.isArray(g.memberAnchors) && g.memberAnchors.every(m => Array.isArray(m) && m.length === 2 && typeof m[0] === "string" && anchors(m[1])));
+}
+const D = EMBEDDED || await linked(LINK);
+// The fragment for a route, after the link's data on the hosted viewer.
+const at = route => `#${LINK ? `${LINK}~` : ""}${route}`;
 const NS = "http://www.w3.org/2000/svg";
 const N = new Map(D.nodes.map(n => [n.id, n]));
 const DM = new Map(D.data.map(d => [d.id, d]));
@@ -415,6 +496,12 @@ const sensColor = s => `var(--sens-${s || "none"})`;
 const verbIn = e => ({ call: "called by", read: "read by", write: "written by", publish: "published by", consume: "consumed by" })[e.kind];
 const verbOut = e => ({ call: "calls", read: "reads", write: "writes", publish: "publishes", consume: "consumes" })[e.kind];
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+// The head's edges that break one of its rules, and how many rule problems they make, one for each rule an edge breaks, as check counts them.
+const BROKEN = D.edges.filter(e => e.breaks.length && live(e));
+const PROBLEMS = BROKEN.reduce((n, e) => n + e.breaks.length, 0);
+// The warning sign, drawn on the map at the middle of an edge that breaks a rule, and in the panel and the legend.
+const WARN = '<path class="tri" d="M0,-6.6 L6.4,5 H-6.4 Z"/><path class="bang" d="M0,-2.6 V0.9 M0,3 V3.1"/>';
+const warnIcon = (size = 12, cls = "") => `<svg class="warnmark ${cls}" width="${size}" height="${size}" viewBox="-7 -7.5 14 14">${WARN}</svg>`;
 
 // ---------- icons ----------
 const ICON = {
@@ -434,7 +521,7 @@ function openFull(n) {
   const u = new URL(location.href), t = document.documentElement.dataset.theme;
   u.searchParams.delete("embed");
   if (t) u.searchParams.set("theme", t);
-  u.hash = `#map/${encodeURIComponent(n.id)}`;
+  u.hash = at(`map/${encodeURIComponent(n.id)}`);
   window.open(u.href, "_blank", "noopener");
 }
 // The layout drawn: the head's, O, or with a base, the Change tab's own, O + "c", which also holds what the head removed and draws edges
@@ -478,16 +565,23 @@ function build() {
     const geo = e[K];
     if (!geo) continue;
     const pipe = isPipe(e), tk = N.get(e.tgt).kind;
-    const g = el("g", { class: `edge k-${e.kind}${pipe ? " pipe" : ""}${e.planned ? " planned" : ""}${live(e) ? "" : " was"}`, "data-id": e.id }, pipe ? gP : gE);
+    const broken = e.breaks.length > 0;
+    const g = el("g", { class: `edge k-${e.kind}${pipe ? " pipe" : ""}${e.planned ? " planned" : ""}${live(e) ? "" : " was"}${broken ? " broken" : ""}`, "data-id": e.id }, pipe ? gP : gE);
     g.style.setProperty("--c", `var(--k-${pipe ? "channel" : tk})`);
     el("path", { class: "glow", d: geo.d }, g);
     const line = el("path", { class: "line", d: geo.d }, g);
     const head = el("path", { class: "head", d: geo.head }, g);
     el("path", { class: "hit", d: geo.d }, g);
-    const tip = el("title", {}, g); tip.textContent = `${shown(N.get(e.src))} ${verbOut(e)} ${shown(N.get(e.tgt))}${e.via ? ` via ${e.via}` : ""}`;
+    let mark = null;
+    if (broken) {
+      const p = line.getPointAtLength(line.getTotalLength() / 2);
+      mark = el("g", { class: "warnmark", transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})` }, g);
+      mark.innerHTML = WARN;
+    }
+    const tip = el("title", {}, g); tip.textContent = `${shown(N.get(e.src))} ${verbOut(e)} ${shown(N.get(e.tgt))}${e.via ? ` via ${e.via}` : ""}${e.breaks.map(r => `\nbreaks ${r}`).join("")}`;
     g.addEventListener("mouseleave", () => view.hoverEdge && view.hoverEdge(null));
     g.addEventListener("click", ev => { ev.stopPropagation(); if (EMBED) openFull(N.get(pipe ? e.tgt : e.src)); else if (view.clickEdge) view.clickEdge(e); });
-    R.edges.set(e.id, { g, line, head, len: 0 });
+    R.edges.set(e.id, { g, line, head, mark, len: 0 });
   }
   for (const n of D.nodes) {
     const p = n[K];
@@ -625,7 +719,7 @@ const nodeName = id => { const n = N.get(id); return named(n, "span", ` class="w
 const dataTag = (d, cls = "") => {
   const x = (view === views.change ? DM : HDM).get(d), title = esc(x && x.sensitive ? `${d}: ${x.sensitive}` : d), style = `--c:${sensColor(x && x.sensitive)}`;
   return DATA.includes(d) && cls !== "lose"
-    ? `<a class="dtag ${cls}" href="#data/${encodeURIComponent(d)}" style="${style}" title="${title}">${esc(d)}</a>`
+    ? `<a class="dtag ${cls}" href="${esc(at(`data/${encodeURIComponent(d)}`))}" style="${style}" title="${title}">${esc(d)}</a>`
     : `<span class="dtag ${cls}" style="${style}" title="${title}">${esc(d)}</span>`;
 };
 const anchorHtml = a => a.known !== undefined
@@ -637,9 +731,11 @@ function edgeItem(e, from, opts = {}) {
   const verb = from === e.src ? verbOut(e) : verbIn(e);
   const c = `var(--k-${isPipe(e) ? "channel" : N.get(e.tgt).kind})`;
   const data = opts.data !== undefined ? opts.data : e.data.length ? `<div class="dl">${e.data.map(d => dataTag(d)).join("")}</div>` : "";
-  return `<div class="eitem" data-edge="${esc(e.id)}" style="--c:${c}">
+  const rules = opts.rules !== false && e.breaks.length;
+  return `<div class="eitem${rules ? " broken" : ""}" data-edge="${esc(e.id)}" style="--c:${c}">
     <div class="erow">${opts.lead || ""}<span class="kindtag" style="--c:${c}">${verb}</span>${nodeName(other)}${e.via ? `<span class="via">via ${esc(e.via)}</span>` : ""}${e.planned ? planned : ""}${opts.badge || ""}</div>
     ${data}${opts.note || ""}
+    ${rules ? `<div class="breaks">${e.breaks.map(r => `<div class="brk">${warnIcon(12)}<span class="rule">${esc(r)}</span></div>`).join("")}</div>` : ""}
     ${opts.anchors !== false && e.anchors.length ? `<div class="anchors">${e.anchors.map(anchorHtml).join("")}</div>` : ""}
   </div>`;
 }
@@ -670,6 +766,12 @@ function legend(extra = []) {
     items.push(`<span title="not built yet"><svg width="22" height="8"><path d="M1,4 H17" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="1.5 4"/><path d="M21,4 L15,1 L15,7 Z" fill="var(--muted)"/></svg> planned</span>`);
   $("#legend").innerHTML = [...items, ...extra].join("");
 }
+// The legend's key for edges that break a rule, on the tabs that draw them, when there are any.
+const brokenKey = () => BROKEN.length ? [`<span title="breaks one of the model's rules"><svg width="22" height="8" style="overflow:visible"><path d="M1,4 H17" stroke="var(--warn)" stroke-width="1.8"/><path d="M21,4 L15,1 L15,7 Z" fill="var(--warn)"/><g class="warnmark" transform="translate(9,3.6) scale(.8)">${WARN}</g></svg> breaks a rule</span>`] : [];
+// The rule problems, each edge that breaks a rule with the rules it breaks, or nothing when there are none.
+const problemsSection = () => BROKEN.length
+  ? `<h3>${warnIcon(11)}Rule problems <span class="n">${PROBLEMS}</span></h3><div class="elist">${BROKEN.map(e => edgeItem(e, e.src, { anchors: false, lead: `${nodeName(e.src)}<span class="arrow">→</span>` })).join("")}</div>`
+  : "";
 
 // ---------- views ----------
 let view = {};
@@ -680,8 +782,9 @@ views.map = {
   enter(arg) {
     svg.setAttribute("class", "");
     const gs = Head.groups.length;
-    setQ("What is there?", `<b>${plural(Head.nodes.length, "node")}</b> and <b>${plural(Head.edges.length, "edge")}</b>${gs ? ` in ${plural(gs, "group")}` : ""}. Hover or tap a node for its edges, data, groups and anchors.`);
-    legend();
+    const broken = BROKEN.length ? ` ${warnIcon(13, "warnico")}<b>${BROKEN.length === 1 ? "1 edge breaks a rule" : `${BROKEN.length} edges break rules`}.</b>` : "";
+    setQ("What is there?", `<b>${plural(Head.nodes.length, "node")}</b> and <b>${plural(Head.edges.length, "edge")}</b>${gs ? ` in ${plural(gs, "group")}` : ""}.${broken} Hover or tap a node for its edges, data, groups and anchors.`);
+    legend(brokenKey());
     this.sel = arg && N.has(arg) && live(N.get(arg)) ? arg : null;
     this.paint(this.sel);
   },
@@ -698,8 +801,8 @@ views.map = {
     this.detail(N.get(id), es);
   },
   hoverNode(n) { if (matchMedia("(hover: hover)").matches) this.paint(n ? n.id : this.sel); },
-  clickNode(n) { this.sel = this.sel === n.id ? null : n.id; this.paint(this.sel); history.replaceState(null, "", this.sel ? `#map/${encodeURIComponent(this.sel)}` : "#map"); },
-  clickEmpty() { if (this.sel) { this.sel = null; this.paint(null); history.replaceState(null, "", "#map"); } },
+  clickNode(n) { this.sel = this.sel === n.id ? null : n.id; this.paint(this.sel); history.replaceState(null, "", at(this.sel ? `map/${encodeURIComponent(this.sel)}` : "map")); },
+  clickEmpty() { if (this.sel) { this.sel = null; this.paint(null); history.replaceState(null, "", at("map")); } },
   hoverEdge(e) { if (!e) this.paint(this.sel); },
   clickEdge(e) { this.clickNode(N.get(isPipe(e) ? e.tgt : e.src)); },
   overview() {
@@ -711,6 +814,7 @@ views.map = {
       <h2>The model</h2>
       <p class="hint">Every edge points from the node that acts to the node acted on, except a consume, drawn from its channel to its consumer.</p>
       <div class="stats">${stats}<div class="stat"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M3,15 C9,15 11,7 19,7" stroke="var(--muted)" fill="none" stroke-width="1.6"/><path d="M20,7 L15,4.5 L15,9.5Z" fill="var(--muted)"/></svg><div><b>${Head.edges.length}</b><span>${Head.edges.length === 1 ? "edge" : "edges"}</span></div></div></div>
+      ${problemsSection()}
       ${byKind.length ? `<h3>Edges by kind</h3><div class="chips">${byKind.map(([k, c]) => `<span class="chip">${k} <small>${c}</small></span>`).join("")}</div>` : ""}
       ${entries.length ? `<h3>Entry points</h3><div class="elist">${entries.map(e => edgeItem(e, e.src, { anchors: false, lead: `${nodeName(e.src)}<span class="arrow">→</span>` })).join("")}</div>` : ""}
       <h3>Data catalog <span class="n">${Head.data.length}</span></h3>
@@ -730,7 +834,7 @@ views.map = {
     const list = (title, xs) => xs.length ? `<h3>${title} <span class="n">${xs.length}</span></h3><div class="elist">${xs.map(e => edgeItem(e, n.id)).join("")}</div>` : "";
     const tech = n.tech ? `<dl class="kv"><dt>${techWord(n)}</dt><dd><span class="mono">${esc(n.tech)}</span>${n.techAnchors.map(anchorHtml).join("")}</dd></dl>` : "";
     $("#panel").innerHTML = `
-      <div class="ph k-${n.kind}"><div class="glyph">${iconSvg(n.kind, 22)}</div><div class="pt"><h2>${words(esc(shown(n)))}</h2><div class="pm">${n.name ? `<span class="sub">${esc(n.id)}</span>` : ""}<span class="kindtag k-${n.kind}">${tag}</span></div></div></div>
+      <div class="ph k-${n.kind}"><div class="glyph">${iconSvg(n.kind, 22)}</div><div class="pt"><h2>${words(esc(shown(n)))}</h2><div class="pm">${n.name ? `<span class="sub">${esc(n.id)}</span>` : ""}<span class="kindtag k-${n.kind}">${esc(tag)}</span></div></div></div>
       ${tech}
       ${groups.length ? `<h3>${groups.length === 1 ? "Group" : "Groups"}</h3><div class="glist">${groups.map(g => groupCard(g, n.id)).join("")}</div>` : ""}
       <h3>Declared in</h3>${declared}
@@ -749,7 +853,7 @@ views.data = {
     legend();
     $("#toolbar").innerHTML = `<div class="chips" id="dchips">${DATA.map(d => { const x = HDM.get(d);
       return `<button class="chip" data-d="${esc(d)}" style="--c:${sensColor(x && x.sensitive)}"><span class="dot"></span>${esc(d)} <small>${carried(d)}</small></button>`; }).join("")}</div>`;
-    $("#dchips").querySelectorAll(".chip").forEach(c => c.onclick = () => { history.replaceState(null, "", `#data/${encodeURIComponent(c.dataset.d)}`); this.pick(c.dataset.d); });
+    $("#dchips").querySelectorAll(".chip").forEach(c => c.onclick = () => { history.replaceState(null, "", at(`data/${encodeURIComponent(c.dataset.d)}`)); this.pick(c.dataset.d); });
     this.pick(this.id);
   },
   pick(id) {
@@ -768,20 +872,20 @@ views.data = {
     }
     ns.forEach(n => R.nodes.get(n).g.classList.add("lit"));
     this.focusIds = [...ns]; focus(this.focusIds);
-    const sens = d.sensitive ? ` It is marked <b style="color:${c}">${d.sensitive}</b>.` : "";
+    const sens = d.sensitive ? ` It is marked <b style="color:${c}">${esc(d.sensitive)}</b>.` : "";
     setQ(`Where does <span class="mono" style="color:${c}">${esc(id)}</span> go?`, `Along <b>${plural(es.length, "edge")}</b> between ${plural(ns.size, "node")}.${sens} Everything else fades.`);
     const stores = [...new Set(es.filter(e => (e.kind === "write" || e.kind === "read") && N.get(e.tgt).kind === "store").map(e => e.tgt))].sort();
     const derived = Head.data.filter(x => x.from.includes(id)).map(x => x.id);
     $("#panel").innerHTML = `
-      <div class="ph" style="--c:${c}"><div class="glyph"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6.5h12M4 10h12M4 13.5h8"/><rect x="1.8" y="2.8" width="16.4" height="14.4" rx="3"/></svg></div><div style="min-width:0"><h2 class="mono" style="font-size:17px">${esc(id)}</h2><div class="sub">data</div></div><div class="spacer"></div>${d.sensitive ? `<span class="kindtag" style="--c:${c}">${d.sensitive}</span>` : ""}</div>
+      <div class="ph" style="--c:${c}"><div class="glyph"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6.5h12M4 10h12M4 13.5h8"/><rect x="1.8" y="2.8" width="16.4" height="14.4" rx="3"/></svg></div><div style="min-width:0"><h2 class="mono" style="font-size:17px">${esc(id)}</h2><div class="sub">data</div></div><div class="spacer"></div>${d.sensitive ? `<span class="kindtag" style="--c:${c}">${esc(d.sensitive)}</span>` : ""}</div>
       ${HDM.has(id) ? "" : `<p class="hint">An edge carries it, but the model doesn't declare it.</p>`}
-      <dl class="kv"><dt>schema</dt><dd>${d.schema ? `<code>${esc(d.schema)}</code>` : "none"}</dd><dt>sensitivity</dt><dd>${d.sensitive || "none"}</dd>${d.from.length ? `<dt>derived from</dt><dd>${d.from.map(x => dataTag(x)).join("")}</dd>` : ""}${derived.length ? `<dt>derives</dt><dd>${derived.map(x => dataTag(x)).join("")}</dd>` : ""}<dt>at rest in</dt><dd>${stores.map(nodeName).join(", ") || "no store"}</dd></dl>
+      <dl class="kv"><dt>schema</dt><dd>${d.schema ? `<code>${esc(d.schema)}</code>` : "none"}</dd><dt>sensitivity</dt><dd>${esc(d.sensitive || "none")}</dd>${d.from.length ? `<dt>derived from</dt><dd>${d.from.map(x => dataTag(x)).join("")}</dd>` : ""}${derived.length ? `<dt>derives</dt><dd>${derived.map(x => dataTag(x)).join("")}</dd>` : ""}<dt>at rest in</dt><dd>${stores.map(nodeName).join(", ") || "no store"}</dd></dl>
       <h3>Carried by <span class="n">${es.length}</span></h3>
-      ${es.length ? `<div class="elist">${es.map(e => edgeItem(e, e.src, { anchors: false, lead: `${nodeName(e.src)}<span class="arrow">→</span>` })).join("")}</div>` : `<p class="hint">No edge carries it.</p>`}
+      ${es.length ? `<div class="elist">${es.map(e => edgeItem(e, e.src, { anchors: false, rules: false, lead: `${nodeName(e.src)}<span class="arrow">→</span>` })).join("")}</div>` : `<p class="hint">No edge carries it.</p>`}
       <p class="hint" style="margin-top:16px">The model records which edges carry an entry, not whether it travels in the request or the response, so the dashes follow the edge, and run out of the store for a read.</p>`;
     wirePanel($("#panel"));
   },
-  clickNode(n) { location.hash = `#map/${encodeURIComponent(n.id)}`; },
+  clickNode(n) { location.hash = at(`map/${encodeURIComponent(n.id)}`); },
   clickEdge(e) { this.clickNode(N.get(isPipe(e) ? e.tgt : e.src)); },
   leave() { svg.style.removeProperty("--dc"); clearMarks("lit", "carry", "rev", "hot"); },
 };
@@ -823,6 +927,7 @@ views.change = {
       `<span><svg width="22" height="8"><path d="M1,4 H17" stroke="var(--add)" stroke-width="2"/><path d="M21,4 L15,1 L15,7 Z" fill="var(--add)"/></svg> added</span>`,
       `<span><svg width="22" height="8"><path d="M1,4 H17" stroke="var(--del)" stroke-width="1.4" stroke-dasharray="5 4"/><path d="M21,4 L15,1 L15,7 Z" fill="var(--del)"/></svg> removed</span>`,
       `<span><svg width="22" height="8"><path d="M1,4 H17" stroke="var(--mod)" stroke-width="1.9"/><path d="M21,4 L15,1 L15,7 Z" fill="var(--mod)"/></svg> changed</span>`,
+      ...brokenKey(),
     ]);
     $("#toolbar").innerHTML = `
       <span class="seg"><button id="cb">Before</button><button id="ca">After</button></span>
@@ -839,7 +944,7 @@ views.change = {
     const arrow = (a, b) => `${esc(a)} → ${esc(b)}`;
     const nodeRow = (n, op) => {
       const name = op === "del" ? named(n, "span", ` class="k-${n.kind}"`) : nodeName(n.id);
-      const was = op === "mod" ? [n.was.kind !== n.kind && arrow(n.was.kind, n.kind), n.was.presence !== n.presence && arrow(n.was.presence, n.presence)].filter(Boolean).join(", ") : `${n.kind}${n.tech ? ` on ${esc(n.tech)}` : ""}`;
+      const was = op === "mod" ? [n.was.kind !== n.kind && arrow(n.was.kind, n.kind), n.was.presence !== n.presence && arrow(n.was.presence, n.presence)].filter(Boolean).join(", ") : `${esc(n.kind)}${n.tech ? ` on ${esc(n.tech)}` : ""}`;
       const from = (a, b) => `${a ? `<b>${esc(a)}</b>` : "none"} → ${b ? `<b>${esc(b)}</b>` : "none"}`;
       const renamed = op === "mod" && n.was.name !== n.name ? `<div class="note">name ${from(n.was.name, n.name)}</div>` : "";
       const retech = op === "mod" && n.was.tech !== n.tech;
@@ -848,22 +953,24 @@ views.change = {
       const techNote = !retech ? "" : `<div class="note">${across ? `${techWord(n.was)} <b>${esc(n.was.tech)}</b> → ${techWord(n)} <b>${esc(n.tech)}</b>` : `${techWord(n.tech ? n : n.was)} ${from(n.was.tech, n.tech)}`}</div>`;
       // An added node shows the anchors that declare it, and a node whose tech changed those of its new tech.
       const anchors = [...(op === "add" ? n.anchors : []), ...(op === "add" || retech ? n.techAnchors : [])];
-      return `<div class="eitem" style="--c:var(--${op})"><div class="erow">${badge(op)}${iconSvg(n.kind, 15)}${name}${was ? `<span class="via">${was}</span>` : ""}</div>${renamed}${techNote}${anchors.length ? `<div class="anchors">${anchors.map(anchorHtml).join("")}</div>` : ""}</div>`;
+      // A node the head adds or removes as planned says so, as its edges do; a change of presence is in `was`.
+      const plan = op !== "mod" && n.presence === "planned" ? planned : "";
+      return `<div class="eitem" style="--c:var(--${op})"><div class="erow">${badge(op)}${iconSvg(n.kind, 15)}${name}${was ? `<span class="via">${was}</span>` : ""}${plan}</div>${renamed}${techNote}${anchors.length ? `<div class="anchors">${anchors.map(anchorHtml).join("")}</div>` : ""}</div>`;
     };
     const edgeRow = (e, op) => {
       const lead = `${op === "del" && !live(N.get(e.src)) ? named(N.get(e.src), "span") : nodeName(e.src)}<span class="arrow">→</span>`;
-      if (op !== "mod") return edgeItem(e, e.src, { lead, badge: badge(op), anchors: op === "add" });
+      if (op !== "mod") return edgeItem(e, e.src, { lead, badge: badge(op), anchors: op === "add", rules: false });
       const was = new Set(e.was.data), now = new Set(e.data);
       const tags = [...e.data.map(d => dataTag(d, was.has(d) ? "" : "gain")), ...e.was.data.filter(d => !now.has(d)).map(d => dataTag(d, "lose"))];
       const notes = [e.was.via !== e.via && `via ${e.was.via ? `<b>${esc(e.was.via)}</b>` : "nothing"} → ${e.via ? `<b>${esc(e.via)}</b>` : "nothing"}`,
         e.was.planned !== e.planned && (e.planned ? "now planned" : "no longer planned")].filter(Boolean);
-      return edgeItem(e, e.src, { lead, badge: badge(op), anchors: false, data: tags.length ? `<div class="dl">${tags.join("")}</div>` : "", note: notes.length ? `<div class="note">${notes.join(" · ")}</div>` : "" });
+      return edgeItem(e, e.src, { lead, badge: badge(op), anchors: false, rules: false, data: tags.length ? `<div class="dl">${tags.join("")}</div>` : "", note: notes.length ? `<div class="note">${notes.join(" · ")}</div>` : "" });
     };
     const dataRow = (d, op) => {
-      const notes = op === "mod" ? [d.was.sensitive !== d.sensitive && `sensitivity ${d.was.sensitive || "none"} → <b>${d.sensitive || "none"}</b>`,
+      const notes = op === "mod" ? [d.was.sensitive !== d.sensitive && `sensitivity ${esc(d.was.sensitive || "none")} → <b>${esc(d.sensitive || "none")}</b>`,
         d.was.schema !== d.schema && `schema ${d.was.schema ? esc(d.was.schema) : "none"} → <b>${d.schema ? esc(d.schema) : "none"}</b>`,
         d.was.from.join() !== d.from.join() && `from ${d.was.from.length ? esc(d.was.from.join(", ")) : "nothing"} → <b>${d.from.length ? esc(d.from.join(", ")) : "nothing"}</b>`].filter(Boolean) : [];
-      return `<div class="eitem" style="--c:var(--${op})"><div class="erow">${badge(op)}${dataTag(d.id, op === "del" ? "lose" : "")}${d.sensitive && op !== "mod" ? `<span class="via">${d.sensitive}</span>` : ""}</div>${notes.length ? `<div class="note">${notes.join("<br>")}</div>` : ""}</div>`;
+      return `<div class="eitem" style="--c:var(--${op})"><div class="erow">${badge(op)}${dataTag(d.id, op === "del" ? "lose" : "")}${d.sensitive && op !== "mod" ? `<span class="via">${esc(d.sensitive)}</span>` : ""}</div>${notes.length ? `<div class="note">${notes.join("<br>")}</div>` : ""}</div>`;
     };
     const groupRow = (g, op) => {
       if (op !== "del") g = { ...g, members: g.members.filter(m => live(N.get(m))) }; // the layout puts removed nodes back in their groups
@@ -880,7 +987,8 @@ views.change = {
     const same = (xs, all) => all.length - xs.add.length - xs.del.length - xs.mod.length;
     $("#panel").innerHTML = `
       <h2>From the base to the head</h2>
-      <div class="summary">${pill("add", nodes.add.length, "node")}${pill("del", nodes.del.length, "node")}${pill("mod", nodes.mod.length, "node")}${pill("add", edges.add.length, "edge")}${pill("del", edges.del.length, "edge")}${pill("mod", edges.mod.length, "edge")}${pill("add", data.add.length, "data entry")}${pill("del", data.del.length, "data entry")}${pill("mod", data.mod.length, "data entry")}${pill("add", groups.add.length, "group")}${pill("del", groups.del.length, "group")}${pill("mod", groups.mod.length, "group")}${pill("add", rules.added.length, "rule")}${pill("del", rules.removed.length, "rule")}</div>
+      <div class="summary">${PROBLEMS ? `<span class="sumpill" style="--c:var(--warn)">${warnIcon(12)}<b>${PROBLEMS}</b> rule ${PROBLEMS === 1 ? "problem" : "problems"}</span>` : ""}${pill("add", nodes.add.length, "node")}${pill("del", nodes.del.length, "node")}${pill("mod", nodes.mod.length, "node")}${pill("add", edges.add.length, "edge")}${pill("del", edges.del.length, "edge")}${pill("mod", edges.mod.length, "edge")}${pill("add", data.add.length, "data entry")}${pill("del", data.del.length, "data entry")}${pill("mod", data.mod.length, "data entry")}${pill("add", groups.add.length, "group")}${pill("del", groups.del.length, "group")}${pill("mod", groups.mod.length, "group")}${pill("add", rules.added.length, "rule")}${pill("del", rules.removed.length, "rule")}</div>
+      ${problemsSection()}
       ${section("Nodes", ops(nodes, nodeRow))}
       ${section("Edges", ops(edges, edgeRow))}
       ${section("Data", ops(data, dataRow))}
@@ -912,17 +1020,19 @@ views.change = {
       for (const p of [r.line, r.g.querySelector(".glow")]) { p.style.strokeDasharray = draw < 1 ? `${L} ${L}` : ""; p.style.strokeDashoffset = draw < 1 ? `${L * (1 - draw)}` : ""; }
       r.line.style.animation = draw < 1 ? "none" : "";
       r.head.style.opacity = draw >= .98 ? 1 : 0;
+      if (r.mark) r.mark.style.opacity = draw >= .98 ? 1 : 0;
     }
     for (const e of this.edges.del) { const r = R.edges.get(e.id); r.g.style.opacity = fade; r.g.style.pointerEvents = fade > 0 ? "" : "none"; }
     for (const g of this.groups.add) { const r = R.groups.get(g.id); if (r) r.style.opacity = grow; }
     const s = $("#cm"); if (s) { s.value = m; s.style.setProperty("--p", `${m * 100}%`); }
+    svg.classList.toggle("before", m < .5); // the head's rule problems, which the base may not have
     const b = $("#cb"), a = $("#ca"); if (b) { b.classList.toggle("on", m < .5); a.classList.toggle("on", m >= .5); }
   },
-  clickNode(n) { if (live(n)) location.hash = `#map/${encodeURIComponent(n.id)}`; },
+  clickNode(n) { if (live(n)) location.hash = at(`map/${encodeURIComponent(n.id)}`); },
   clickEdge(e) { if (live(e)) this.clickNode(N.get(isPipe(e) ? e.tgt : e.src)); },
   leave() {
-    cancelAnimationFrame(this.raf); clearTimeout(this.timer);
-    for (const r of R.edges.values()) { r.g.style.opacity = ""; r.g.style.pointerEvents = ""; r.head.style.opacity = ""; r.g.querySelectorAll("path").forEach(p => { p.style.strokeDasharray = ""; p.style.strokeDashoffset = ""; p.style.animation = ""; }); }
+    cancelAnimationFrame(this.raf); clearTimeout(this.timer); svg.classList.remove("before");
+    for (const r of R.edges.values()) { r.g.style.opacity = ""; r.g.style.pointerEvents = ""; r.head.style.opacity = ""; if (r.mark) r.mark.style.opacity = ""; r.g.querySelectorAll("path").forEach(p => { p.style.strokeDasharray = ""; p.style.strokeDashoffset = ""; p.style.animation = ""; }); }
     for (const r of R.nodes.values()) { r.g.style.opacity = ""; r.g.style.pointerEvents = ""; r.body.removeAttribute("transform"); }
     R.groups.forEach(g => { g.style.opacity = ""; });
     clearMarks("added", "removed", "changed", "untouched", "hot");
@@ -934,7 +1044,14 @@ if (!D.change) delete views.change;
 // ---------- routing ----------
 function route(refit = false) {
   let h = "";
-  try { h = decodeURIComponent(location.hash.slice(1)); } catch (e) { /* a malformed link opens the map */ }
+  // On the hosted viewer, the page's own links keep its data in front of the route; any other fragment is another link, which the page
+  // reads afresh.
+  let raw = location.hash.slice(1);
+  if (LINK) {
+    if (raw.split("~")[0] !== LINK) return location.reload();
+    raw = raw.slice(LINK.length + 1);
+  }
+  try { h = decodeURIComponent(raw); } catch (e) { /* a malformed link opens the map */ }
   const [v, ...rest] = h.split("/");
   const known = Object.hasOwn(views, v);
   const name = known ? v : "map";
@@ -953,7 +1070,7 @@ function route(refit = false) {
   else focus(view.focusIds);
 }
 // Map, then Data when there is data, then Change when there is a base.
-$("#tabs").innerHTML = [["map", "Map"], ["data", "Data"], ["change", "Change"]].filter(([v]) => views[v]).map(([v, t], i) => `<a href="#${v}" data-v="${v}">${t} <i>${i + 1}</i></a>`).join("");
+$("#tabs").innerHTML = [["map", "Map"], ["data", "Data"], ["change", "Change"]].filter(([v]) => views[v]).map(([v, t], i) => `<a href="${esc(at(v))}" data-v="${v}">${t} <i>${i + 1}</i></a>`).join("");
 if (EMBED) $("#tools").prepend($("#tabs")); // with no header, the tabs head the map card
 function orient() { return matchMedia("(max-width: 760px)").matches ? "v" : "h"; } // the stylesheet's breakpoint
 function rebuild() { O = orient(); K = null; route(true); }

@@ -1,10 +1,12 @@
 <script setup>
-// The map card of the bookshop demo's viewer page, live in an iframe: on one of its tabs, in the site's theme, and as tall as the
+// The map card of one of the bookshop demo's viewer pages, live in an iframe: on one of its tabs, in the site's theme, and as tall as the
 // page says it is, so that the whole drawing shows with no scrolling inside the frame.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useData, withBase } from 'vitepress'
 
 const props = defineProps({
+  // the page in docs/public/demo/, without its extension: bookshop, or bookshop-violation, whose model breaks a rule
+  page: { type: String, default: 'bookshop' },
   // the viewer's route: map, data, change, or one of them with a node or data entry, such as map/shipping
   view: { type: String, default: 'map' },
   // the full screen link on the right under the frame, rather than on the left
@@ -13,15 +15,15 @@ const props = defineProps({
 
 const { isDark } = useData()
 const theme = () => (isDark.value ? 'dark' : 'light')
-const page = withBase('/demo/bookshop.html')
+const page = computed(() => withBase(`/demo/${props.page}.html`))
 
 // The iframe is created in the browser only, once the site's theme is known, so that the page opens in it.
 const mounted = ref(false)
 const opened = ref('light')
 const height = ref(420)
 const frame = ref(null)
-const src = computed(() => `${page}?embed&theme=${opened.value}#${props.view}`)
-const full = computed(() => `${page}?theme=${theme()}#${props.view}`)
+const src = computed(() => `${page.value}?embed&theme=${opened.value}#${props.view}`)
+const full = computed(() => `${page.value}?theme=${theme()}#${props.view}`)
 
 // The embedded page posts its height whenever it changes.
 function onMessage(e) {

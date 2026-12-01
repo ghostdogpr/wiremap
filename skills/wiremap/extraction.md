@@ -148,3 +148,7 @@ An `at` anchor's snippet is one line of its file, copied verbatim without its le
 ## Planned
 
 Write a `planned` node or edge only when the user describes a change that is not built yet.
+
+- **A proposal** ("Propose adding a notifications service that consumes order-placed") is edited into the model as Update edits it, with the working `wiremap/` copied to a temporary directory before any edit as its base. Write what the change adds, planned, and touch nothing else: ids, names and data by the rules above, from the user's words; a tech only when the user names it, and a group only when the user names one the model has (a group of planned members alone has no anchor); an existing node it reaches as it is, or a new outside node when the user names one. When the repository has no `wiremap/`, extract it first. Run `wiremap fmt` and `wiremap check`, and fix what check reports except a rule problem; then end with `wiremap report --base <tmp>` and its output. A planned edge that breaks a rule is a rule problem: report it.
+- A proposal only adds. When the user asks to propose a removal, or a change to a built node or edge (its data, `via` or tech), say that the model can't mark one, and change nothing.
+- **When the code builds a planned node or edge**, Update makes it built: it drops `planned` and adds the anchors the rules above give, a node's tech with its tech anchors and its member anchors included, keeping the planned item's id, name and data unless the code makes them otherwise. A planned item the change doesn't build stays as it is.

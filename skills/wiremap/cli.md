@@ -5,8 +5,8 @@
 ```
 wiremap check [--root <dir>]
 wiremap fmt [--root <dir>]
-wiremap report --base <dir> [--root <dir>]
-wiremap view [--base <dir>] [--out <file>] [--no-open] [--root <dir>]
+wiremap report --base <dir> [--link] [--root <dir>]
+wiremap view [--base <dir>] [--out <file> | --link] [--no-open] [--root <dir>]
 ```
 
 Every command works on the repository root given by `--root`, the current directory by default. It doesn't look for `wiremap/` in parent directories. Each problem's location and each file `fmt` prints start with `--root` as given, or with `--base` for the base's problems, so they hold from the current directory.
@@ -36,8 +36,12 @@ The report starts with `# Architecture change` and a summary line, then these se
 
 Items are written in model syntax and each change as `name: before → after`, followed by the item's anchors in evidence syntax: the head's for added and changed items, the base's for removed ones. When only anchors changed, the summary line is "No architecture change." followed by what moved. The same inputs always give the same bytes.
 
+With `--link`, the report ends with a line `[Open in the viewer](<link>)`, which opens the change on the Change tab of the viewer that the docs site hosts, https://ghostdogpr.github.io/wiremap/view/. The link carries the whole page's data, compressed, after its `#`: browsers never send that part to a server, and the hosted page loads nothing else. It also carries the version of the data, and the hosted page opens only links of its own version, so a link made by an older or newer `wiremap` says so and asks for `view` instead. The model of the OpenTelemetry demo, about 20 nodes with their anchors, gives a link of 6 to 10 KB.
+
 ## view
 
 `view` writes the viewer page, a self-contained HTML file, and prints its path. With `--base <dir>`, the page also shows the change from the model at `<dir>`, which may have no `wiremap/`, as for `report`. The page goes to `--out`, or `wiremap.html` in the current directory. Only the files need to parse.
 
 `view` then opens the page in the default browser, through `xdg-open`, `open` or `start`, except with `--no-open` or when the `CI` environment variable is set. If the browser can't be opened, the path printed is all there is, and the exit status is still 0.
+
+With `--link`, `view` writes no page and opens nothing: it prints the link to the hosted viewer that `report --link` prints, on the Change tab with `--base` and on the Map without it.

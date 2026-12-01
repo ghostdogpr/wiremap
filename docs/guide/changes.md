@@ -54,12 +54,42 @@ It compares the model before and after the change and prints the report, ready f
 - removed `rule no call to any external carrying any pii`
 ```
 
-Ask it to open the change in the viewer, and the Change tab plays it:
+`wiremap report --link` ends the report with a link that opens the change in the viewer this site hosts: the change travels in the link itself, after its `#`, and never reaches a server. Ask it to open the change in the viewer, and the Change tab plays it:
 
 <WiremapDemo view="change" />
 
 ::: tip
 The repository doesn't need a model yet: the agent then models only what the change touches, in a temporary directory, and writes nothing in the repository.
 :::
+
+## Propose a change
+
+Ask your agent:
+
+> Propose adding a notifications service that consumes order-placed.
+
+It writes the new nodes and edges as `planned`, with no anchors since nothing is built yet, and prints the report:
+
+```markdown
+# Architecture change
+
+1 node added; 1 edge added.
+
+## Nodes
+
+- added `service notifications planned`
+
+## Edges
+
+### Added
+
+- `notifications consume order-placed planned : customer, order`
+```
+
+The Change tab draws planned nodes and edges dotted:
+
+<WiremapDemo page="bookshop-proposal" view="change" />
+
+Once the code builds them, the next update drops `planned` and adds their anchors, and lists what is still planned.
 
 Next: [enforce rules](rules.md).

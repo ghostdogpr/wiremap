@@ -10,33 +10,15 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
   private def inModel(line: Int, message: String): Problem    = Problem(ModelFile, Some(line), message)
   private def inEvidence(line: Int, message: String): Problem = Problem(EvidenceFile, Some(line), message)
 
-  private val nodes: Map[NodeId, Node]                       = model.nodes.distinctBy(_.id).map(n => n.id -> n).toMap
-  private val groups: Map[GroupId, Group]                    = model.groups.distinctBy(_.id).map(g => g.id -> g).toMap
-  private val data: Map[DataId, DataEntry]                   = model.data.distinctBy(_.id).map(d => d.id -> d).toMap
-  private val edges: List[(Node, Edge)]                      = model.nodes.flatMap(n => n.edges.map(e => (n, e)))
+  private val rules = Rules(model)
+  import Rules.reachable
+  import rules.{data, edges, groupNodes, groups, nodes, subgroups}
+
   private val nodeBlocks: Map[NodeId, List[NodeEvidence]]    = evidence.nodes.groupBy(_.id)
   private val groupBlocks: Map[GroupId, List[GroupEvidence]] = evidence.groups.groupBy(_.id)
 
   private val edgeAnchors: Map[(NodeId, EdgeKind, NodeId), List[Anchor]] =
     evidence.nodes.flatMap(b => b.edges.map(a => ((b.id, a.kind, a.target), a.anchor))).groupMap(_._1)(_._2)
-
-  // A group's nodes include those of every group inside it, at any depth.
-  private val groupNodes: Map[GroupId, Set[NodeId]] =
-    groups.keys.map(id => id -> (reachable(id, subgroups) + id).flatMap(groups.get).flatMap(_.members.map(_.node)).filter(nodes.contains)).toMap
-
-  // In one or more steps, so that `start` is in the result only when it is on a cycle.
-  private def reachable[A](start: A, next: A => List[A]): Set[A] = {
-    def go(pending: List[A], seen: Set[A]): Set[A] = pending match {
-      case Nil          => seen
-      case head :: tail =>
-        val fresh = next(head).filterNot(seen.contains).distinct
-        go(fresh ++ tail, seen ++ fresh)
-    }
-    val first                                      = next(start).distinct
-    go(first, first.toSet)
-  }
-
-  private def subgroups(id: GroupId): List[GroupId] = groups.get(id).toList.flatMap(_.groups.map(_.group))
 
   def problems: List[Problem] =
     namespaces ++ nodeProblems ++ edgeProblems ++ dataProblems ++ groupProblems ++ ruleProblems ++ evidenceProblems ++ anchorProblems
@@ -187,35 +169,6 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
       members ++ inner ++ cycle ++ empty ++ twice
     }
 
-  private def selects(selector: NodeSelector, id: NodeId): Boolean = selector match {
-    case NodeSelector.Id(x)              => x == id
-    case NodeSelector.OfKind(kind, tech) => nodes.get(id).exists(n => n.kind == kind && tech.forall(n.tech.contains))
-    case NodeSelector.InGroup(group)     => groupNodes.get(group).exists(_.contains(id))
-  }
-
-  private def selectsAny(selectors: List[NodeSelector], id: NodeId): Boolean = selectors.exists(selects(_, id))
-
-  private def carries(selector: DataSelector, edge: Edge): Boolean = selector match {
-    case DataSelector.Id(id)         => edge.data.contains(id)
-    case DataSelector.OfLevel(level) => edge.data.exists(d => data.get(d).exists(_.sensitivity.contains(level)))
-  }
-
-  private def breaks(rule: Rule, source: Node, edge: Edge): Boolean = {
-    val kind     = rule.kinds match {
-      case RuleKinds.AnyEdge     => true
-      case RuleKinds.Only(kinds) => kinds.exists(k => k == edge.kind || (k == EdgeKind.Read && edge.kind == EdgeKind.Write))
-    }
-    val excepted = rule.exceptions.exists {
-      case RuleException.From(from, to) => selectsAny(from, source.id) && to.forall(selectsAny(_, edge.target))
-      case RuleException.To(to)         => selectsAny(to, edge.target)
-    }
-    kind &&
-      rule.from.forall(selectsAny(_, source.id)) &&
-      rule.to.forall(selectsAny(_, edge.target)) &&
-      rule.carrying.forall(_.exists(carries(_, edge))) &&
-      !excepted
-  }
-
   private def selectorRefs(selectors: List[NodeSelector], at: String => Problem): List[Problem] =
     selectors.flatMap {
       case NodeSelector.Id(id)             => undeclaredNode(id, at)
@@ -258,13 +211,13 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
         _ => rule.line,
         (e, _) => at(s"the clause `except ${Formatter.exception(e)}` repeats another one")
       )
-      val violations         = edges.filter((source, edge) => breaks(rule, source, edge)).map { (source, edge) =>
-        val anchors = edgeAnchors.getOrElse((source.id, edge.kind, edge.target), Nil)
+      val violations         = rules.broken(rule).map { case Violation(_, source, edge) =>
+        val anchors = edgeAnchors.getOrElse((source, edge.kind, edge.target), Nil)
         val details =
           if (anchors.nonEmpty) anchors.map(a => s"\n  ${Formatter.proof(a.proof)} ($EvidenceFile:${a.line})").mkString
           else if (edge.planned) "\n  planned, no anchors"
           else "\n  no anchors"
-        inModel(edge.line, s"${Formatter.edge(source.id, edge)} breaks `$text` (line ${rule.line})$details")
+        inModel(edge.line, s"${Formatter.edge(source, edge)} breaks `$text` (line ${rule.line})$details")
       }
       kinds ++ refs ++ exceptions ++ violations
     }

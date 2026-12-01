@@ -1,7 +1,9 @@
 package wiremap.cli.viewer
 
+import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Base64
+import java.util.zip.{Deflater, DeflaterOutputStream}
 
 import scala.util.Using
 
@@ -15,8 +17,32 @@ import wiremap.model.*
   */
 object Viewer {
 
+  // The version of the page's data. A link carries it, and the hosted viewer opens only the links of its own version, so it changes with
+  // any change to the data that a page of another version would read wrong.
+  val Format: Int = 1
+
   def page(model: Model, evidence: Evidence, base: Option[Model] = None): String =
-    template.replace("/*__FONTS__*/", fonts).replace("/*__DATA__*/null", data(model, evidence, base.map(Wiremap.diff(_, model))).render)
+    hosted.replace("/*__DATA__*/null", data(model, evidence, base).render)
+
+  // A link to the hosted viewer at `viewer` that carries the page's data, made by wiremap `version`, opening on the Change tab with a base
+  // and on the Map without one.
+  def link(viewer: String, version: String, model: Model, evidence: Evidence, base: Option[Model] = None): String = {
+    val payload = Json.obj(
+      "wiremap" -> Json.str(version),
+      "format"  -> Json.Num(Format),
+      "page"    -> data(model, evidence, base)
+    )
+    s"$viewer#${deflated(payload.render)}~${if (base.isDefined) "change" else "map"}"
+  }
+
+  // Raw deflate, which the browser's DecompressionStream reads as "deflate-raw", in base64url without padding.
+  private def deflated(text: String): String = {
+    val out = new ByteArrayOutputStream
+    Using.resource(new Deflater(Deflater.BEST_COMPRESSION, true)) { deflater =>
+      Using.resource(new DeflaterOutputStream(out, deflater))(_.write(text.getBytes(UTF_8)))
+    }
+    Base64.getUrlEncoder.withoutPadding.encodeToString(out.toByteArray)
+  }
 
   // The head with what it removed put back: removed nodes with their edges, removed edges on the nodes they start from, and removed nodes
   // in the head's groups they belonged to. Removed groups are not drawn.
@@ -30,7 +56,8 @@ object Viewer {
     )
   }
 
-  private def data(headModel: Model, evidence: Evidence, diff: Option[ModelDiff]): Json = {
+  private def data(headModel: Model, evidence: Evidence, base: Option[Model]): Json = {
+    val diff  = base.map(Wiremap.diff(_, headModel))
     val model = diff.fold(headModel)(union(headModel, _))
 
     // Each item the head adds, removes or changes, by key, with what the base had for a change.
@@ -103,6 +130,12 @@ object Viewer {
       )
     }
 
+    // Rules have no id, so the page lists them as the formatter writes them.
+    def rules(rs: List[Rule]): Json = Json.arr(rs.map(r => Json.str(Wiremap.formatRule(r))))
+
+    // The rules each of the head's edges breaks. What the head removed breaks none.
+    val breaks = Wiremap.violations(headModel).groupMap(v => (v.source, v.edge.kind, v.edge.target))(_.rule)
+
     val links = graph.edges.map { l =>
       val source = graph.nodes(l.source).id
       val target = graph.nodes(l.target).id
@@ -114,7 +147,10 @@ object Viewer {
           "src"  -> Json.str(source.value),
           "kind" -> Json.str(l.kind.keyword),
           "tgt"  -> Json.str(target.value)
-        ) ++ edgeFields(l.edge) ++ List("anchors" -> Json.arr(proofs)) ++ routeAt(key) ++ mark(key, edgeMarks)
+        ) ++ edgeFields(l.edge) ++ List(
+          "anchors" -> Json.arr(proofs),
+          "breaks"  -> rules(breaks.getOrElse(key, Nil))
+        ) ++ routeAt(key) ++ mark(key, edgeMarks)
       )
     }
 
@@ -149,9 +185,7 @@ object Viewer {
       )
     }
 
-    // Rules have no id, so the page lists the ones added and removed as the formatter writes them.
-    def rules(rs: List[Rule]): Json = Json.arr(rs.map(r => Json.str(Wiremap.formatRule(r))))
-    val change                      = diff.toList.map { d =>
+    val change = diff.toList.map { d =>
       "change" -> Json.obj("rules" -> Json.obj("added" -> rules(d.rules.added), "removed" -> rules(d.rules.removed)))
     }
 
@@ -226,4 +260,8 @@ object Viewer {
       s"""@font-face { font-family: "$family"; src: url(data:font/woff2;base64,$data) format("woff2"); font-weight: 100 900; font-display: block; }"""
     }
     .mkString("\n")
+
+  // The viewer the docs site hosts, which reads its data from a link's fragment: the template with its fonts and data format, before its
+  // data.
+  private[viewer] val hosted: String = template.replace("/*__FONTS__*/", fonts).replace("/*__FORMAT__*/0", Format.toString)
 }

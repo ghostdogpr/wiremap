@@ -672,6 +672,19 @@ class ValidatorSuite extends munit.FunSuite {
     )
   }
 
+  test("violations are the edges check reports as breaking rules, found from the model alone, rule by rule") {
+    val lines = List("rule no call to any service carrying any pii", "rule no edge from a carrying card except to c", "rule no read to group outer")
+    val model = Wiremap.parseModel(ruleModel + "\n" + lines.mkString("\n") + "\n").fold(p => fail(p.toString), identity)
+    assertEquals(
+      Wiremap.violations(model).map(v => s"${v.source.value} ${v.edge.kind.keyword} ${v.edge.target.value} / ${Wiremap.formatRule(v.rule)}"),
+      List(
+        "a call b / rule no call to any service carrying any pii",
+        "a call api.pay.example.com / rule no edge from a carrying card except to c",
+        "a write c / rule no read to group outer"
+      )
+    )
+  }
+
   test("a rule selects services, stores and channels by their tech") {
     val model    =
       ruleModel.replace("service a {", "service a on go {").replace("store c\n", "store c on postgres\n").replace("store d\n", "store d on redis\n")

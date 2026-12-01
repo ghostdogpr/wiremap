@@ -13,7 +13,7 @@ import wiremap.model.differ.Differ
 import wiremap.model.formatter.Formatter
 import wiremap.model.parser.{Lexer, Parser}
 import wiremap.model.reporter.Reporter
-import wiremap.model.validator.{Repository, Validator}
+import wiremap.model.validator.{Repository, Rules, Validator}
 
 /**
   * Parses, formats, validates and compares models, as `skills/wiremap/format.md` describes them.
@@ -58,6 +58,9 @@ object Wiremap {
 
   def report(base: Model, baseEvidence: Evidence, head: Model, headEvidence: Evidence): String =
     Reporter(base, baseEvidence, head, headEvidence)
+
+  // The edges that break the model's rules, found from the model alone, as `validate` reports them, without the evidence or the repository.
+  def violations(model: Model): List[Violation] = Rules(model).violations
 
   // Reads and parses both files of the repository at `root`, without validating them.
   def load(root: Path): Either[List[Problem], (Model, Evidence)] = {
@@ -136,3 +139,8 @@ final case class Problem(file: String, line: Option[Int], message: String) {
     case None    => s"$file: $message"
   }
 }
+
+/**
+  * An edge that breaks a rule of its model.
+  */
+final case class Violation(rule: Rule, source: NodeId, edge: Edge)

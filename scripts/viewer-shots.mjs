@@ -8,7 +8,10 @@
 // a data tag of the map's panel, which must open the tab on that entry, and <name>-desktop-data-light.png, <name>-phone-390-data-dark.png
 // and <name>-phone-375-data-light.png. When the page has a base, it writes the Change tab at the end of its animation
 // (<name>-desktop-change-{dark,light}.png, <name>-phone-390-change-{dark,light}.png), at its start (<name>-desktop-change-before-dark.png)
-// and halfway (<name>-desktop-change-mid-dark.png). For each shot, it prints the problems the audit finds in the
+// and halfway (<name>-desktop-change-mid-dark.png). When an edge breaks a rule, it writes <name>-desktop-rule-{dark,light}.png and
+// <name>-phone-390-rule-light.png after a click on the warning sign of the first such edge, which must select the node the map selects
+// for that edge. It also writes the page as a site embeds it, with ?embed and the theme: <name>-embed-688-{dark,light}.png, as wide as the
+// docs site's column, and <name>-embed-390-{dark,light}.png. For each shot, it prints the problems the audit finds in the
 // browser: edges through a label, a glyph or a group name (edges may cross a group's region), a group region holding another node or touching another region, a label
 // or a caption overflowing its glyph or closer than 16px to the frame, horizontal overflow, external requests and JavaScript errors.
 import { spawn } from "node:child_process";
@@ -132,7 +135,7 @@ const D = [1440, 900];
 const html = readFileSync(resolve(pageArg), "utf8");
 // The page has a Data tab when the head declares a data entry or one of its edges carries one, as the page decides it.
 const pageData = (() => {
-  const m = /const D = (.*?);\r?\nconst NS/s.exec(html);
+  const m = /const EMBEDDED = (.*?);\r?\nconst LINK/s.exec(html);
   if (!m) throw new Error(`${pageArg} is not an exported viewer page: its data is missing`);
   return JSON.parse(m[1]);
 })();
@@ -140,6 +143,7 @@ const live = x => !x || x.ch !== "del", nodeOf = new Map(pageData.nodes.map(n =>
 const hasData = pageData.data.some(live) ||
   pageData.edges.some(e => live(e) && live(nodeOf.get(e.src)) && live(nodeOf.get(e.tgt)) && e.data.length > 0);
 const hasChange = !!pageData.change;
+const hasBroken = pageData.edges.some(e => live(e) && e.breaks.length > 0);
 const shots = [
   ["desktop-dark", D, "dark"],
   ["desktop-light", D, "light"],
@@ -164,19 +168,29 @@ const shots = [
     ["phone-390-change-dark", [390, 844], "dark", "change"],
     ["phone-390-change-light", [390, 844], "light", "change"],
   ] : []),
+  ...(hasBroken ? [
+    ["desktop-rule-dark", D, "dark", "rule"],
+    ["desktop-rule-light", D, "light", "rule"],
+    ["phone-390-rule-light", [390, 844], "light", "rule"],
+  ] : []),
+  ["embed-688-dark", [688, 700], "dark", "embed"],
+  ["embed-688-light", [688, 700], "light", "embed"],
+  ["embed-390-dark", [390, 844], "dark", "embed"],
+  ["embed-390-light", [390, 844], "light", "embed"],
 ];
 
 let bad = 0;
 for (const [tag, [w, h], theme, action] of shots) {
   const b = await launch();
   try {
-    const phone = w <= 760; // the page's breakpoint
+    // A phone below the page's breakpoint; an embed as wide as the docs' column is below it too, but in a desktop browser.
+    const embed = action === "embed", phone = w <= 760 && !(embed && w > 500);
     await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: phone ? 3 : 1, mobile: phone, screenWidth: w, screenHeight: h });
     await b.send("Emulation.setTouchEmulationEnabled", { enabled: phone, maxTouchPoints: phone ? 5 : 1 });
     await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "no-preference" },
       ...(phone ? [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }] : [])] });
     const tab = /^change/.test(action || "") ? "change" : action === "data" ? "data" : "map";
-    await b.send("Page.navigate", { url: page + "#" + tab });
+    await b.send("Page.navigate", { url: page + (embed ? `?embed&theme=${theme}` : "") + "#" + tab });
     for (let i = 0; i < 100; i++) { if (await b.evaluate("document.readyState === 'complete' && !!window.WM").catch(() => false)) break; await sleep(100); }
     await b.evaluate("document.fonts.ready.then(() => true)");
     await sleep(300);
@@ -196,6 +210,21 @@ for (const [tag, [w, h], theme, action] of shots) {
         await sleep(300);
         const [hash, picked] = await b.evaluate("[location.hash, WM.view === WM.views.data && WM.view.id]");
         if (hash !== "#data/" + encodeURIComponent(at[2]) || picked !== at[2]) tabProblems.push(`the data tag ${at[2]} opened ${hash} on ${picked}`);
+      }
+    }
+    // A real click on the warning sign of the first edge that breaks a rule, which must select the node the map selects for the edge.
+    if (action === "rule") {
+      const at = await b.evaluate(`(() => { const e = WM.D.edges.find(x => x.ch !== "del" && x.breaks.length), m = document.querySelector('.edge[data-id="' + CSS.escape(e.id) + '"] .warnmark');
+        if (!m) return null; m.scrollIntoView({ block: 'center' }); const r = m.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, ["publish", "consume"].includes(e.kind) ? e.tgt : e.src]; })()`);
+      if (!at) tabProblems.push("the first edge that breaks a rule has no warning sign");
+      else {
+        await b.send("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", buttons: 1, clickCount: 1 });
+        await b.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", buttons: 0, clickCount: 1 });
+        await sleep(300);
+        const sel = await b.evaluate("WM.view.sel");
+        if (sel !== at[2]) tabProblems.push(`the warning sign selected ${sel}, not ${at[2]}`);
+        if (!await b.evaluate("!!document.querySelector('#panel .eitem.broken .brk')")) tabProblems.push("the panel shows no rule the edge breaks");
+        await b.evaluate("scrollTo(0, 0), true");
       }
     }
     if (action === "change") await sleep(2600);
@@ -220,8 +249,8 @@ for (const [tag, [w, h], theme, action] of shots) {
     }
     await sleep(500);
     const audit = await b.evaluate(AUDIT);
-    const height = phone ? await b.evaluate("document.documentElement.scrollHeight") : h;
-    const shot = await b.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: phone, clip: { x: 0, y: 0, width: w, height, scale: 1 } });
+    const height = phone || embed ? await b.evaluate("document.documentElement.scrollHeight") : h;
+    const shot = await b.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: phone || embed, clip: { x: 0, y: 0, width: w, height, scale: 1 } });
     const file = join(out, `${name}-${tag}.png`);
     writeFileSync(file, Buffer.from(shot.data, "base64"));
     const problems = [...audit.problems, ...zoomProblems, ...tabProblems, ...b.errors, ...b.requests.map(r => "request " + r)];
