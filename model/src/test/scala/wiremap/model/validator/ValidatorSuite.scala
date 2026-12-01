@@ -870,19 +870,19 @@ class ValidatorSuite extends munit.FunSuite {
     assertEquals(
       check(baseModel, evidence),
       List(
-        e(6, "`/deploy.yaml` is not relative to the repository root"),
-        e(7, "`deploy\\b.yaml` must use / as its separator"),
+        e(6, "`/deploy.yaml` is not relative to the repository root\n  at /deploy.yaml | b:"),
+        e(7, "`deploy\\b.yaml` must use / as its separator\n  at deploy\\b.yaml | b:"),
         e(8, "`b` has more than two anchors"),
-        e(8, "`./deploy.yaml` has an empty, . or .. segment"),
+        e(8, "`./deploy.yaml` has an empty, . or .. segment\n  at ./deploy.yaml | b:"),
         e(9, "`b` has more than two anchors"),
-        e(9, "`src//a.go` has an empty, . or .. segment"),
+        e(9, "`src//a.go` has an empty, . or .. segment\n  at src//a.go | b:"),
         e(10, "`b` has more than two anchors"),
-        e(10, "`wiremap/model.txt` is inside wiremap/")
+        e(10, "`wiremap/model.txt` is inside wiremap/\n  at wiremap/model.txt | b")
       )
     )
   }
 
-  test("an anchor holds when its file is a regular file at exactly its path and contains the snippet") {
+  test("an anchor holds when its file is a regular file at exactly its path and contains the snippet, else its text follows the problem") {
     val evidence = baseEvidence
       .replace("  at deploy.yaml | b:\n", "  at Deploy.yaml | b:\n  at src | b:\n")
       .replace("call b at src/a.go | b.New()", "call b at src/link.go | b.New()")
@@ -890,11 +890,15 @@ class ValidatorSuite extends munit.FunSuite {
     Files.createSymbolicLink(root.resolve("src/link.go"), root.resolve("src/a.go")): Unit
     assertEquals(
       Wiremap.validate(root).map(_.render),
-      List(e(3, "`src/link.go` goes through a symbolic link"), e(6, "`Deploy.yaml` does not exist"), e(7, "`src` is not a regular file"))
+      List(
+        e(3, "`src/link.go` goes through a symbolic link\n  at src/link.go | b.New()"),
+        e(6, "`Deploy.yaml` does not exist\n  at Deploy.yaml | b:"),
+        e(7, "`src` is not a regular file\n  at src | b:")
+      )
     )
     assertEquals(
       check(baseModel, baseEvidence.replace("b.New()", "b.Old()")),
-      List(e(3, "the snippet does not appear in `src/a.go`"))
+      List(e(3, "the snippet does not appear in `src/a.go`\n  at src/a.go | b.Old()"))
     )
   }
 
@@ -903,6 +907,6 @@ class ValidatorSuite extends munit.FunSuite {
     Files.createSymbolicLink(root.resolve("lnk"), root.resolve("src")): Unit
     val link = Files.createTempDirectory("wiremap-test").resolve("repository")
     Files.createSymbolicLink(link, root): Unit
-    assertEquals(Wiremap.validate(link).map(_.render), List(e(3, "`lnk/a.go` goes through a symbolic link")))
+    assertEquals(Wiremap.validate(link).map(_.render), List(e(3, "`lnk/a.go` goes through a symbolic link\n  at lnk/a.go | b.New()")))
   }
 }

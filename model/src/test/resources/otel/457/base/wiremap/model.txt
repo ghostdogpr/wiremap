@@ -1,0 +1,56 @@
+service adservice on java
+service cartservice on csharp {
+  write redis-cart : cart
+}
+service checkoutservice on go {
+  call cartservice : cart
+  call currencyservice : currency-conversion
+  call emailservice : order-confirmation
+  call paymentservice : charge
+  call productcatalogservice : product
+  call shippingservice : order, quote
+}
+service currencyservice on cpp
+service emailservice on ruby
+service featureflagservice on elixir {
+  write ffs_postgres
+}
+service frontend on typescript {
+  call adservice : ad
+  call cartservice : cart
+  call checkoutservice : order
+  call currencyservice : currency-conversion
+  call productcatalogservice : product
+  call recommendationservice
+  call shippingservice : quote
+}
+service paymentservice on javascript
+service productcatalogservice on go {
+  call featureflagservice : feature-flag
+}
+service quoteservice on php
+service recommendationservice on python {
+  call featureflagservice : feature-flag
+  call productcatalogservice : product
+}
+service shippingservice on rust {
+  call quoteservice
+}
+store ffs_postgres on postgres
+store redis-cart on redis
+actor operator {
+  call featureflagservice via frontendproxy
+}
+actor user {
+  call frontend via frontendproxy : ad, cart, order, product, quote
+}
+
+data ad schema pb/demo.proto
+data cart schema pb/demo.proto#Cart
+data charge schema pb/demo.proto sensitive payment
+data currency-conversion schema pb/demo.proto#CurrencyConversionRequest
+data feature-flag schema pb/demo.proto
+data order schema pb/demo.proto#OrderResult sensitive payment
+data order-confirmation schema pb/demo.proto sensitive pii
+data product schema pb/demo.proto#Product
+data quote schema pb/demo.proto sensitive pii

@@ -58,6 +58,11 @@ private[model] object Formatter {
   private def comments(comments: List[String], indent: String): List[String] = comments.map(c => s"$indent#$c")
 
   private def node(node: Node): List[String] = {
+    val edges = node.edges.sortBy(e => (e.kind.ordinal, e.target.value)).flatMap(e => comments(e.comments, "  ") :+ s"  ${edgeLine(e)}")
+    modelBlock(node.comments, nodeLine(node), edges, node.closingComments)
+  }
+
+  def nodeLine(node: Node): String = {
     val marker = node.presence match {
       case Presence.Built   => ""
       case Presence.Outside => " outside"
@@ -65,18 +70,17 @@ private[model] object Formatter {
     }
     val name   = node.name.fold("")(n => s" as $n")
     val tech   = node.tech.fold("")(t => s" on $t")
-    val edges  = node.edges.sortBy(e => (e.kind.ordinal, e.target.value)).flatMap(e => comments(e.comments, "  ") :+ s"  ${edgeLine(e)}")
-    modelBlock(node.comments, s"${node.kind.keyword} ${node.id.value}$name$tech$marker", edges, node.closingComments)
+    s"${node.kind.keyword} ${node.id.value}$name$tech$marker"
   }
 
-  private def edgeLine(edge: Edge): String = {
+  def edgeLine(edge: Edge): String = {
     val planned = if (edge.planned) " planned" else ""
     val via     = edge.via.map(v => s" via $v").getOrElse("")
     val data    = if (edge.data.isEmpty) "" else edge.data.map(_.value).sorted.mkString(" : ", ", ", "")
     s"${edge.kind.keyword} ${edge.target.value}$planned$via$data"
   }
 
-  private def dataLine(data: DataEntry): String = {
+  def dataLine(data: DataEntry): String = {
     val schema = data.schema.map(s => s" schema ${s.path}${s.name.map(n => s"#$n").getOrElse("")}").getOrElse("")
     val level  = data.sensitivity.map(l => s" sensitive ${l.keyword}").getOrElse("")
     val from   = if (data.from.isEmpty) "" else data.from.map(_.value).sorted.mkString(" from ", ", ", "")

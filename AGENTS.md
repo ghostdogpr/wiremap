@@ -4,8 +4,8 @@ Wiremap is a command-line tool that checks, reports on and draws an architecture
 
 ## Modules
 
-- `model` holds the model: its format, parser and formatter, validator and model diff. It uses fastparse.
-- `cli` is the `wiremap` command-line tool, with the `check`, `report` and `view` commands. It depends on `model`, uses mainargs, and is released as a GraalVM native image.
+- `model` holds the model: its format, parser and formatter, validator, model diff and change report. It uses fastparse. The report's golden tests include otel-demo models under `model/src/test/resources/otel/`, kept in canonical form.
+- `cli` is the `wiremap` command-line tool, with the `check`, `fmt`, `report` and `view` commands that `docs/cli.md` describes. It depends on `model`, uses mainargs, and is released as a GraalVM native image. `Main.run` runs a command line and returns its exit status, so tests call it with their own streams; tests never open a browser, so they set `CI` or pass `--no-open`.
 
 Tests in both modules use munit.
 

@@ -321,7 +321,7 @@ An `at` anchor **holds** when the working tree has a regular file at exactly its
 
 ## Canonical form
 
-`wiremap fmt` rewrites each file that parses into its canonical form. On a file that parses but is not in canonical form, `check` names the first line that differs from it.
+`wiremap fmt` rewrites both files into their canonical form, and only when both parse. On a file that parses but is not in canonical form, `check` names the first line that differs from it.
 
 - Lines end with LF, the last one included. No line ends in a space. Tokens are separated by one space, list items by `, `, an edge's data starts with ` : `, a block opens with ` {`, and ` | ` separates an anchor's path from its snippet and a `known` from its text. A node's `as` and its name come right after its id, then its `on` and its tech, then its `outside` or `planned`, and an edge's `planned` right after its target, before `via`. Block lines are indented by two spaces, and `}` is not indented. Paths, snippets and schema refs are written exactly as read.
 - The model file has up to four sections, in this order: nodes, data, groups, rules. The evidence file has up to two: nodes, then groups. One blank line separates two sections, a section with nothing in it is left out, and there are no other blank lines.
@@ -338,4 +338,4 @@ An `at` anchor **holds** when the working tree has a regular file at exactly its
 
 ## Conformance
 
-A model is **valid** when both files parse under the grammar, meet every MUST and MUST NOT in this specification, and are in canonical form. `wiremap check` reads both files and the repository they describe, reports every violation with its file and, where there is one, its line, and succeeds only for a valid model. When an edge breaks a rule, it reports the rule, the edge and the edge's anchors. `wiremap fmt` changes only layout and order, so it fixes no other violation: `rule no call, read, publish, consume` stays as it is, and `check` reports it.
+A model is **valid** when both files parse under the grammar, meet every MUST and MUST NOT in this specification, and are in canonical form. `wiremap check` reads both files and the repository they describe, reports every violation with its file and, where there is one, its line, and succeeds only for a valid model. When an edge breaks a rule, it reports the rule, the edge and the edge's anchors, and when an anchor doesn't hold, the anchor's text. `wiremap fmt` changes only layout and order, so it fixes no other violation: `rule no call, read, publish, consume` stays as it is, and `check` reports it.

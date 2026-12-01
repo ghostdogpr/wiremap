@@ -363,14 +363,16 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
     val anchors = evidence.nodes.flatMap(b => b.own ++ b.tech.map(_.anchor) ++ b.edges.map(_.anchor)) ++ evidence.groups.flatMap(b =>
       b.own ++ b.members.map(_.anchor)
     )
+    // An anchor that doesn't hold is followed by its text, as a rule violation is by the edge's anchors.
     anchors.flatMap {
-      case Anchor(Proof.At(path, snippet), _, line) =>
-        repository.contains(path, snippet) match {
-          case Left(problem) => List(inEvidence(line, problem))
-          case Right(true)   => Nil
-          case Right(false)  => List(inEvidence(line, s"the snippet does not appear in `$path`"))
-        }
-      case Anchor(Proof.Known(_), _, _)             => Nil
+      case Anchor(proof @ Proof.At(path, snippet), _, line) =>
+        repository
+          .contains(path, snippet)
+          .filterOrElse(identity, s"the snippet does not appear in `$path`")
+          .swap
+          .toOption
+          .map(problem => inEvidence(line, s"$problem\n  ${Formatter.proof(proof)}"))
+      case Anchor(Proof.Known(_), _, _)                     => None
     }
   }
 }

@@ -1,0 +1,83 @@
+service accounting on csharp {
+  write astronomy-db : order, order-item, shipping
+  consume orders : order
+}
+service ad on java {
+  call flagd : feature-flag
+}
+service cart on csharp {
+  call flagd : feature-flag
+  write valkey-cart : cart
+}
+service checkout on go {
+  call cart : cart
+  call currency
+  call email : order
+  call flagd : feature-flag
+  call payment : charge
+  call product-catalog : product
+  call shipping : order, quote
+  publish orders : order
+}
+service currency on cpp
+service email on ruby {
+  call flagd : feature-flag
+}
+service flagd {
+  read src/flagd
+}
+service flagd-ui on elixir {
+  write src/flagd
+}
+service fraud-detection on kotlin {
+  call flagd : feature-flag
+  consume orders : order
+}
+service frontend on typescript {
+  call ad : ad
+  call cart : cart
+  call checkout : order
+  call currency
+  call product-catalog : product
+  call recommendation
+  call shipping : quote
+}
+service image-provider
+service payment on javascript {
+  call flagd : feature-flag
+}
+service product-catalog on go {
+  call flagd : feature-flag
+  read astronomy-db : product
+}
+service quote on php
+service recommendation on java {
+  call flagd : feature-flag
+  call product-catalog : product
+}
+service shipping on rust {
+  call flagd : feature-flag
+  call quote
+}
+store astronomy-db on postgres
+store src/flagd
+store valkey-cart on valkey
+channel orders on kafka
+actor operator {
+  call flagd-ui via frontend-proxy
+}
+actor user {
+  call flagd via frontend-proxy : feature-flag
+  call frontend via frontend-proxy : ad, cart, order, product, quote
+  call image-provider via frontend-proxy
+}
+
+data ad schema pb/demo.proto
+data cart schema pb/demo.proto#Cart
+data charge schema pb/demo.proto sensitive payment
+data feature-flag
+data order schema pb/demo.proto#OrderResult sensitive payment
+data order-item schema pb/demo.proto#OrderItem
+data product schema pb/demo.proto#Product
+data quote schema pb/demo.proto sensitive pii
+data shipping schema src/postgresql/init.sql#shipping sensitive pii

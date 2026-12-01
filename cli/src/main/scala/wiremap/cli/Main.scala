@@ -1,34 +1,54 @@
 package wiremap.cli
 
-import mainargs.{main, ParserForMethods}
+import java.io.PrintStream
+import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.{Files, LinkOption, Path, Paths}
+
+import scala.util.Try
+
+import mainargs.{main, Flag, ParserForClass}
+
+import wiremap.cli.viewer.Viewer
+import wiremap.model.*
+
+/**
+  * The options of `wiremap check` and `wiremap fmt`.
+  */
+@main
+final case class RootOptions(root: String = ".")
+
+/**
+  * The options of `wiremap report`.
+  */
+@main
+final case class ReportOptions(base: String, root: String = ".")
+
+/**
+  * The options of `wiremap view`.
+  */
+@main
+final case class ViewOptions(base: Option[String] = None, out: Option[String] = None, noOpen: Flag, root: String = ".")
 
 object Main {
-
-  @main
-  def check(): Unit = notImplemented("check")
-
-  @main
-  def report(): Unit = notImplemented("report")
-
-  @main
-  def view(): Unit = notImplemented("view")
-
-  private def notImplemented(command: String): Nothing = {
-    System.err.println(s"wiremap $command: not implemented yet")
-    sys.exit(1)
-  }
 
   private val helpText: String =
     """Usage: wiremap <command> [options]
       |
       |Commands:
-      |  check          check the model against the repository (not implemented yet)
-      |  report         report on the model (not implemented yet)
-      |  view           draw the model (not implemented yet)
+      |  check                check the model against the repository
+      |  fmt                  rewrite the model and evidence files in canonical form
+      |  report --base <dir>  print the change from the model at <dir> to this one, in Markdown
+      |  view                 write the viewer page and open it in the browser
       |
       |Options:
-      |  -v, --version  print version and exit
-      |  -h, --help     print this help""".stripMargin
+      |  --root <dir>         the repository root, the current directory by default
+      |  --base <dir>         view: also show the change from the model at <dir>
+      |  --out <file>         view: the page to write, wiremap.html in the current directory by default
+      |  --no-open            view: don't open the page, as when CI is set
+      |  -v, --version        print version and exit
+      |  -h, --help           print this help
+      |
+      |Exit status: 0 on success, 1 on model problems or I/O errors, 2 on a wrong command line.""".stripMargin
 
   private val buildVersion: String =
     Option(getClass.getResourceAsStream("/wiremap-version.txt"))
@@ -37,12 +57,169 @@ object Main {
 
   val versionText: String = s"wiremap $buildVersion"
 
-  def main(args: Array[String]): Unit =
-    if (args.contains("-v") || args.contains("--version")) {
-      println(versionText)
-      sys.exit(0)
-    } else if (args.contains("-h") || args.contains("--help") || args.isEmpty) {
-      println(helpText)
-      sys.exit(0)
-    } else ParserForMethods(this).runOrExit(args.toIndexedSeq): Unit
+  private val valued: Set[String] = Set("--root", "--base", "--out")
+
+  def main(args: Array[String]): Unit = {
+    val out  = new PrintStream(System.out, true, UTF_8)
+    val err  = new PrintStream(System.err, true, UTF_8)
+    val code = run(args.toList, out, err, sys.env, Paths.get("").toAbsolutePath, Browser.open)
+    out.flush()
+    err.flush()
+    sys.exit(code)
+  }
+
+  // Runs the command line `args` from the directory `cwd` and returns its exit status. `open` shows a page in the browser.
+  def run(args: List[String], out: PrintStream, err: PrintStream, env: Map[String, String], cwd: Path, open: Path => Unit): Int = {
+    def usage(message: String): Int                                  = {
+      err.print(s"wiremap: $message\nRun `wiremap --help` for usage.\n")
+      2
+    }
+    def parsed[A](result: Either[String, A])(command: A => Int): Int = result.fold(message => usage(message.trim), command)
+
+    // The tokens that aren't an option's value, so that `--out -v` names a file rather than asking for the version.
+    val flags = (None :: args.map(Some(_))).zip(args).collect { case (before, arg) if !before.exists(valued) => arg }
+    if (flags.contains("-v") || flags.contains("--version")) {
+      out.print(s"$versionText\n")
+      0
+    } else if (flags.contains("-h") || flags.contains("--help") || args.isEmpty) {
+      out.print(s"$helpText\n")
+      0
+    } else {
+      val commands = new Commands(out, err, env, cwd, open)
+      args match {
+        case "check" :: rest  => parsed(ParserForClass[RootOptions].constructEither(rest, printHelpOnExit = false))(commands.check)
+        case "fmt" :: rest    => parsed(ParserForClass[RootOptions].constructEither(rest, printHelpOnExit = false))(commands.fmt)
+        case "report" :: rest => parsed(ParserForClass[ReportOptions].constructEither(rest, printHelpOnExit = false))(commands.report)
+        case "view" :: rest   => parsed(ParserForClass[ViewOptions].constructEither(rest, printHelpOnExit = false))(commands.view)
+        case command :: _     => usage(s"unknown command `$command`")
+        case Nil              => usage("no command")
+      }
+    }
+  }
+}
+
+/**
+  * The four commands, which write to `out` and `err` and return their exit status.
+  */
+final private class Commands(out: PrintStream, err: PrintStream, env: Map[String, String], cwd: Path, open: Path => Unit) {
+
+  private def line(stream: PrintStream, text: String): Unit = stream.print(s"$text\n")
+
+  // A problem's location is relative to the repository at `dir`, so it is prefixed with `dir` unless that is the current directory.
+  private def located(dir: String, text: String): String = if (dir == "." || dir.isEmpty) text else s"${dir.stripSuffix("/")}/$text"
+
+  private def counted(dir: String, problems: List[Problem]): Int = {
+    problems.foreach(p => line(out, located(dir, p.render)))
+    line(out, if (problems.sizeIs == 1) "1 problem" else s"${problems.size} problems")
+    1
+  }
+
+  // The repository at `dir`, or the exit status once `err` says it isn't a directory. The path isn't normalized, since `link/..` is the
+  // parent of where the link points.
+  private def directory(dir: String): Either[Int, Path] = {
+    val path = cwd.resolve(dir)
+    if (Files.isDirectory(path)) Right(path)
+    else {
+      line(err, s"wiremap: `$dir` is not a directory")
+      Left(1)
+    }
+  }
+
+  def check(options: RootOptions): Int =
+    directory(options.root).fold(
+      identity,
+      Wiremap.validate(_) match {
+        case Nil      => 0
+        case problems => counted(options.root, problems)
+      }
+    )
+
+  def fmt(options: RootOptions): Int =
+    directory(options.root).fold(
+      identity,
+      root =>
+        Wiremap.load(root) match {
+          case Left(problems)           => counted(options.root, problems)
+          case Right((model, evidence)) =>
+            val files = List(Wiremap.ModelFile -> Wiremap.formatModel(model), Wiremap.EvidenceFile -> Wiremap.formatEvidence(evidence))
+            files.foldLeft(0) { case (status, (file, text)) =>
+              val path  = root.resolve(file)
+              val bytes = text.getBytes(UTF_8)
+              Try {
+                val same = java.util.Arrays.equals(Files.readAllBytes(path), bytes)
+                if (!same) Files.write(path, bytes): Unit
+                same
+              }.toEither.fold(
+                e => { line(err, s"wiremap: ${located(options.root, file)}: can't be written: ${e.getMessage}"); 1 },
+                same => { if (!same) line(out, located(options.root, file)); status }
+              )
+            }
+        }
+    )
+
+  def report(options: ReportOptions): Int = {
+    val result = for {
+      (head, evidence)     <- load(options.root)
+      (base, baseEvidence) <- loadBase(options.base)
+    } yield {
+      out.print(Wiremap.report(base, baseEvidence, head, evidence))
+      // A PrintStream keeps its write errors, such as a full disk, to itself until asked.
+      if (out.checkError()) {
+        line(err, "wiremap: the report can't be written")
+        1
+      } else 0
+    }
+    result.merge
+  }
+
+  def view(options: ViewOptions): Int = {
+    val result = for {
+      (head, evidence) <- load(options.root)
+      base             <- options.base.fold(Right(None))(loadBase(_).map(b => Some(b._1)))
+      page              = cwd.resolve(options.out.getOrElse("wiremap.html"))
+      _                <- Try(Files.write(page, Viewer.page(head, evidence, base).getBytes(UTF_8))).toEither.left.map { e =>
+                            line(err, s"wiremap: $page can't be written: ${e.getMessage}")
+                            1
+                          }
+    } yield {
+      line(out, page.toString)
+      if (!options.noOpen.value && !env.contains("CI")) open(page)
+      0
+    }
+    result.merge
+  }
+
+  // The model and evidence of the repository at `dir`, or the exit status once their problems are on `err`.
+  private def load(dir: String): Either[Int, (Model, Evidence)] = directory(dir).flatMap(parse(dir, _))
+
+  // A base without `wiremap/` is an empty model, so that the change that adopts Wiremap adds everything. An entry that can't be looked up
+  // isn't taken for a missing one.
+  private def loadBase(dir: String): Either[Int, (Model, Evidence)] =
+    directory(dir).flatMap { path =>
+      if (Files.notExists(path.resolve("wiremap"), LinkOption.NOFOLLOW_LINKS)) Right((Model(Nil, Nil, Nil, Nil, Nil), Evidence(Nil, Nil, Nil)))
+      else parse(dir, path)
+    }
+
+  private def parse(dir: String, path: Path): Either[Int, (Model, Evidence)] =
+    Wiremap.load(path).left.map { problems =>
+      problems.foreach(p => line(err, located(dir, p.render)))
+      1
+    }
+}
+
+/**
+  * Opens a file in the default browser through the system's opener, never through java.awt.
+  */
+object Browser {
+
+  // The system is read when the page is opened, since the native image initializes objects at build time. A failed open is ignored: the
+  // path is already printed.
+  def open(file: Path): Unit = {
+    val os      = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT)
+    val command =
+      if (os.startsWith("windows")) List("cmd", "/c", "start", "", file.toString)
+      else if (os.startsWith("mac")) List("open", file.toString)
+      else List("xdg-open", file.toString)
+    Try(new ProcessBuilder(command*).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()): Unit
+  }
 }

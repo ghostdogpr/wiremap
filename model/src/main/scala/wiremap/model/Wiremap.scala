@@ -12,6 +12,7 @@ import scala.util.{Try, Using}
 import wiremap.model.differ.Differ
 import wiremap.model.formatter.Formatter
 import wiremap.model.parser.{Lexer, Parser}
+import wiremap.model.reporter.Reporter
 import wiremap.model.validator.{Repository, Validator}
 
 /**
@@ -54,6 +55,16 @@ object Wiremap {
   def formatRule(rule: Rule): String = Formatter.rule(rule)
 
   def diff(base: Model, head: Model): ModelDiff = Differ(base, head)
+
+  def report(base: Model, baseEvidence: Evidence, head: Model, headEvidence: Evidence): String =
+    Reporter(base, baseEvidence, head, headEvidence)
+
+  // Reads and parses both files of the repository at `root`, without validating them.
+  def load(root: Path): Either[List[Problem], (Model, Evidence)] = {
+    val model    = read(root, ModelFile).flatMap(parseModel)
+    val evidence = read(root, EvidenceFile).flatMap(parseEvidence)
+    model.flatMap(m => evidence.map((m, _))).left.map(_ => model.left.getOrElse(Nil) ++ evidence.left.getOrElse(Nil))
+  }
 
   // When either file doesn't parse, only its syntax problems are listed, plus whether the other file is in canonical form.
   def validate(root: Path): List[Problem] = {
