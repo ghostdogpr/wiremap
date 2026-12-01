@@ -45,6 +45,20 @@ class ViewerSuite extends munit.FunSuite {
     assert(!specPage.contains("/*__"), "a template marker was left")
   }
 
+  test("the theme set before the first paint is the one ?theme= asks for, else the saved one") {
+    val head = specPage.slice(specPage.indexOf("<script>"), specPage.indexOf("</script>"))
+    assert(head.contains("""const q = params.get("theme");"""), head)
+    assert(head.contains("""q === "light" || q === "dark" ? q : localStorage.getItem("wiremap-theme")"""), head)
+  }
+
+  test("with ?embed, the page shows only the map card, opens the full page on a click, and tells its host its height") {
+    val head = specPage.slice(specPage.indexOf("<script>"), specPage.indexOf("</script>"))
+    assert(head.contains("""if (params.has("embed")) document.documentElement.classList.add("embed");"""), head)
+    assert(specPage.contains(":root.embed .top, :root.embed .q, :root.embed .panel, :root.embed .zoom { display: none; }"))
+    assert(specPage.contains("""u.searchParams.delete("embed");"""))
+    assert(specPage.contains("""window.parent.postMessage({ wiremap: "height","""))
+  }
+
   test("the page carries the anchors of nodes, edges and groups") {
     val json = data(specPage)
     assert(

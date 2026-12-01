@@ -6,10 +6,10 @@ class SpecExampleSuite extends munit.FunSuite {
 
   private def spec: String = {
     def find(dir: Path): Option[Path] =
-      Option(dir).flatMap(d => Some(d.resolve("docs/format.md")).filter(Files.isRegularFile(_)).orElse(find(d.getParent)))
+      Option(dir).flatMap(d => Some(d.resolve("skills/wiremap/format.md")).filter(Files.isRegularFile(_)).orElse(find(d.getParent)))
     find(Paths.get("").toAbsolutePath) match {
       case Some(path) => Files.readString(path)
-      case None       => fail("docs/format.md not found")
+      case None       => fail("skills/wiremap/format.md not found")
     }
   }
 

@@ -6,7 +6,6 @@ val munitVersion     = "1.3.6"
 inThisBuild(
   List(
     scalaVersion := scala3Version,
-    version      := "0.1.0-SNAPSHOT",
     organization := "com.github.ghostdogpr"
   )
 )

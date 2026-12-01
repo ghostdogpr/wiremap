@@ -5,7 +5,9 @@ description: Write or update a repository's Wiremap model (`wiremap/model.txt` a
 
 # Wiremap
 
-A Wiremap model describes one repository's architecture. The syntax and every constraint are in the format spec, `docs/format.md` in the wiremap repository (`../docs/format.md` from this file): read it before you write a model. Run `wiremap` from the repository root, or give it `--root`; `wiremap --help` gives its usage.
+A Wiremap model describes one repository's architecture. The syntax and every constraint are in the format spec, [format.md](format.md): read it before you write a model. Run `wiremap` from the repository root, or give it `--root`; `wiremap --help` gives its usage and [cli.md](cli.md) describes each command.
+
+Before anything else, run `wiremap --version`. In Claude Code, the Wiremap plugin provides `wiremap`: its first run downloads the release binary, so it prints a download line on stderr once. When `wiremap` is not on `PATH`, ask the user whether to install it with `curl -fsSL https://raw.githubusercontent.com/ghostdogpr/wiremap/main/install.sh | sh`, which puts it in `~/.local/bin` (or the directory in `WIREMAP_INSTALL_DIR`), and run it only on their yes; when that directory is not on `PATH`, run it as `~/.local/bin/wiremap` (or from `WIREMAP_INSTALL_DIR`). On Windows, point them to `wiremap-windows-x86_64.zip` on https://github.com/ghostdogpr/wiremap/releases/latest instead.
 
 Pick the mode:
 
@@ -15,7 +17,7 @@ Pick the mode:
 
 The model is **reproducible**: two agents extracting the same commit write the same model. When a rule in [extraction.md](extraction.md) settles a choice, follow it even where you would choose otherwise. When no rule settles it, make the choice and record it as a **judgment call**: one line naming the fact it affects and why. Judgment calls and the topology you used go in your final message, or in the PR description when you write one, never in a file under `wiremap/`.
 
-`rule` lines belong to the team: keep every one exactly as it is. When `check` reports an edge that breaks a rule, the edge stays as the code makes it, and a rule that names a node, group or data entry the model no longer has stays too. These are the **rule problems**: report each in your final message.
+`rule` lines belong to the team: add, change or remove one only when the user asks, then run `wiremap check`, and otherwise keep every one exactly as it is. When `check` reports an edge that breaks a rule, the edge stays as the code makes it, and a rule that names a node, group or data entry the model no longer has stays too. These are the **rule problems**: report each in your final message.
 
 ## Extract
 

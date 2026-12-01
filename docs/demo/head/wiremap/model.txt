@@ -1,0 +1,38 @@
+service orders on go {
+  call payment-provider : card
+  write orders-db : customer, order
+  publish order-placed : customer, order
+}
+service shipping on java {
+  call carrier : customer, order
+  consume order-placed : customer, order
+}
+service web on typescript {
+  call orders : card, customer, order
+}
+store orders-db on postgres
+channel order-placed on kafka
+external carrier outside
+external payment-provider outside
+actor user {
+  call web : card, customer, order
+}
+
+data card sensitive payment
+data customer sensitive pii
+data order
+
+group checkout {
+  member orders
+  member orders-db
+  member web
+}
+group fulfilment {
+  member order-placed
+  member shipping
+}
+
+rule no call from group fulfilment to group checkout
+rule no call to any external carrying any pii except from shipping to carrier
+rule no edge from orders carrying card except to payment-provider
+rule no write to orders-db except from orders

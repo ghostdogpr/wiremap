@@ -16,7 +16,7 @@ import wiremap.model.reporter.Reporter
 import wiremap.model.validator.{Repository, Validator}
 
 /**
-  * Parses, formats, validates and compares models, as `docs/format.md` describes them.
+  * Parses, formats, validates and compares models, as `skills/wiremap/format.md` describes them.
   */
 object Wiremap {
 

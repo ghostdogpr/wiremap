@@ -5,8 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wiremap</title>
 <script>
-// The saved theme, before the first paint.
-try { const t = localStorage.getItem("wiremap-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) { /* storage unavailable */ }
+// Before the first paint: ?embed shows only the map card, for a page embedded in a site, and the theme is the one ?theme=light|dark
+// asks for, as such a site with its own theme switch does, else the saved one, else the system's.
+try {
+  const params = new URLSearchParams(location.search);
+  if (params.has("embed")) document.documentElement.classList.add("embed");
+  const q = params.get("theme");
+  const t = q === "light" || q === "dark" ? q : localStorage.getItem("wiremap-theme");
+  if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+} catch (e) { /* storage unavailable */ }
 </script>
 <style>
 /*__FONTS__*/
@@ -325,6 +332,15 @@ svg.dim .edge.lit { opacity: 1; }
   /* no hover on a phone, so no tooltip: show anchors in full */
   .anchor .f, .anchor .s { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; direction: ltr; }
 }
+/* embedded (?embed): only the map card, with its tabs, controls and legend, and as tall as its content, which it tells the host page */
+:root.embed body { height: auto; min-height: 0; overflow: hidden; }
+:root.embed .top, :root.embed .q, :root.embed .panel, :root.embed .zoom { display: none; }
+:root.embed .stage { display: block; }
+:root.embed .canvas { padding: 12px 10px; }
+:root.embed .tools, :root.embed .tools.bare { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; padding: 0 0 8px; }
+:root.embed .tabs { order: 0; }
+:root.embed .svgwrap { margin: 0 auto; }
+:root.embed .legend { padding: 10px 0 0; }
 @media (prefers-reduced-motion: reduce) {
   .pipe .line, .legend .lgflow, .datamode .edge.carry .line { animation: none; }
 }
@@ -411,6 +427,15 @@ const iconSvg = (kind, size = 18) => `<svg width="${size}" height="${size}" view
 
 // ---------- drawing: every position comes from the layout computed at export ----------
 let O = "h"; // h: wide, flowing left to right; v: narrow, flowing top to bottom
+const EMBED = document.documentElement.classList.contains("embed");
+// Embedded, a click on a node opens the full page on it, in a new tab.
+function openFull(n) {
+  const u = new URL(location.href), t = document.documentElement.dataset.theme;
+  u.searchParams.delete("embed");
+  if (t) u.searchParams.set("theme", t);
+  u.hash = `#map/${encodeURIComponent(n.id)}`;
+  window.open(u.href, "_blank", "noopener");
+}
 // The layout drawn: the head's, O, or with a base, the Change tab's own, O + "c", which also holds what the head removed and draws edges
 // changed in different ways on lines of their own.
 let K = null;
@@ -460,7 +485,7 @@ function build() {
     el("path", { class: "hit", d: geo.d }, g);
     const tip = el("title", {}, g); tip.textContent = `${shown(N.get(e.src))} ${verbOut(e)} ${shown(N.get(e.tgt))}${e.via ? ` via ${e.via}` : ""}`;
     g.addEventListener("mouseleave", () => view.hoverEdge && view.hoverEdge(null));
-    g.addEventListener("click", ev => { ev.stopPropagation(); view.clickEdge && view.clickEdge(e); });
+    g.addEventListener("click", ev => { ev.stopPropagation(); if (EMBED) openFull(N.get(pipe ? e.tgt : e.src)); else if (view.clickEdge) view.clickEdge(e); });
     R.edges.set(e.id, { g, line, head, len: 0 });
   }
   for (const n of D.nodes) {
@@ -472,8 +497,9 @@ function build() {
     if (n.ch) drawMark(n, body);
     g.addEventListener("mouseenter", () => view.hoverNode && view.hoverNode(n));
     g.addEventListener("mouseleave", () => view.hoverNode && view.hoverNode(null));
-    g.addEventListener("click", ev => { ev.stopPropagation(); view.clickNode && view.clickNode(n); });
-    g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); view.clickNode && view.clickNode(n); } });
+    const pick = () => { if (EMBED) openFull(n); else if (view.clickNode) view.clickNode(n); };
+    g.addEventListener("click", ev => { ev.stopPropagation(); pick(); });
+    g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); } });
     R.nodes.set(n.id, { g, body });
   }
   svg.onclick = () => view.clickEmpty && view.clickEmpty();
@@ -927,6 +953,7 @@ function route(refit = false) {
 }
 // Map, then Data when there is data, then Change when there is a base.
 $("#tabs").innerHTML = [["map", "Map"], ["data", "Data"], ["change", "Change"]].filter(([v]) => views[v]).map(([v, t], i) => `<a href="#${v}" data-v="${v}">${t} <i>${i + 1}</i></a>`).join("");
+if (EMBED) $("#tools").prepend($("#tabs")); // with no header, the tabs head the map card
 function orient() { return matchMedia("(max-width: 760px)").matches ? "v" : "h"; } // the stylesheet's breakpoint
 function rebuild() { O = orient(); K = null; route(true); }
 window.addEventListener("hashchange", () => route());
@@ -934,25 +961,31 @@ let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTime
 
 // ---------- wide screens: frame, pan and zoom ----------
 // The frame takes the drawing's shape at the largest scale that shows it whole, but never so small that a label renders under 11px:
-// a drawing too large for that keeps the scale and pans. Drag, scroll or two-finger swipe to pan; pinch, ctrl+scroll or the buttons
-// to zoom.
+// a drawing too large for that fills the room there is. Every tab opens showing the whole drawing, smaller when it has to be. Drag,
+// scroll or two-finger swipe to pan; pinch, ctrl+scroll or the buttons to zoom.
 const LABEL_SCALE = 11 / 12.5; // node labels are 12.5 units high
 const wrap = $("#wrap");
 const Z = { k: 1, x: 0, y: 0, w: 0, h: 0, all: 1, lo: 1, hi: 3 };
 function fit() {
-  if (O !== "h") { wrap.style.width = wrap.style.height = $("#frame").style.width = $("#panel").style.marginTop = ""; wrap.classList.remove("pan", "cut-l", "cut-r", "cut-t", "cut-b"); return; }
+  if (O !== "h") {
+    wrap.style.width = wrap.style.height = $("#frame").style.width = $("#panel").style.marginTop = ""; wrap.classList.remove("pan", "cut-l", "cut-r", "cut-t", "cut-b");
+    // Embedded in a wide column, the narrow drawing keeps its own size rather than growing with the column.
+    wrap.style.maxWidth = EMBED ? `${D.box[K][0] + 2}px` : "";
+    return;
+  }
+  wrap.style.maxWidth = "";
   const [W, H] = D.box[K], c = $("#canvas"), cs = getComputedStyle(c);
   const availW = c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
   let w = 0, h = 0, k = 1;
   for (let pass = 0; pass < 2; pass++) { // the legend wraps, and so changes height, with the frame's width
     const availH = c.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - $("#below").offsetHeight - $("#tools").offsetHeight - 2;
-    k = Math.max(Math.min(availW / W, availH / H, 1.6), LABEL_SCALE);
-    w = Math.min(availW, W * k); h = Math.min(availH, H * k);
+    // Embedded, the page is as tall as the drawing needs, so the whole drawing shows at the width there is.
+    k = EMBED ? Math.min(availW / W, 1.6) : Math.max(Math.min(availW / W, availH / H, 1.6), LABEL_SCALE);
+    w = EMBED ? W * k : Math.min(availW, W * k); h = EMBED ? H * k : Math.min(availH, H * k);
     wrap.style.width = `${w + 2}px`; wrap.style.height = `${h + 2}px`; $("#frame").style.width = `${w + 2}px`;
   }
-  Object.assign(Z, { k, w, h, all: Math.min(w / W, h / H), x: 0, y: (H - h / k) / 2 });
-  Z.lo = Math.min(Z.all, k); Z.hi = Math.max(3, 2 * k);
-  wrap.classList.toggle("pan", W * k > w + 1 || H * k > h + 1);
+  const all = Math.min(w / W, h / H);
+  Object.assign(Z, { k: all, w, h, all, x: 0, y: 0, lo: all, hi: Math.max(3, 2 * k) });
   $("#panel").style.marginTop = `${wrap.getBoundingClientRect().top - $(".stage").getBoundingClientRect().top}px`; // level with the map card
   focus(view.focusIds);
 }
@@ -974,6 +1007,7 @@ function view2d() {
   const axis = (at, size, seen) => size >= seen ? Math.max(0, Math.min(size - seen, at)) : (size - seen) / 2;
   Z.x = axis(Z.x, W, Z.w / Z.k); Z.y = axis(Z.y, H, Z.h / Z.k);
   svg.setAttribute("viewBox", `${Z.x} ${Z.y} ${Z.w / Z.k} ${Z.h / Z.k}`);
+  wrap.classList.toggle("pan", W * Z.k > Z.w + 1 || H * Z.k > Z.h + 1);
   const cut = { l: Z.x > 0.5, r: Z.x + Z.w / Z.k < W - 0.5, t: Z.y > 0.5, b: Z.y + Z.h / Z.k < H - 0.5 };
   for (const [side, on] of Object.entries(cut)) wrap.classList.toggle("cut-" + side, on);
 }
@@ -989,7 +1023,7 @@ function zoomAt(px, py, f) {
   let start = null, moved = false;
   const end = e => { ptrs.delete(e.pointerId); if (!ptrs.size) wrap.classList.remove("dragging"); };
   wrap.addEventListener("pointerdown", e => {
-    if (O !== "h" || e.button > 0 || e.target.closest(".zoom")) return;
+    if (O !== "h" || EMBED || e.button > 0 || e.target.closest(".zoom")) return;
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptrs.size === 1) { start = [e.clientX, e.clientY]; moved = false; } else moved = true;
   });
@@ -1016,15 +1050,15 @@ function zoomAt(px, py, f) {
   // a drag doesn't select what it started on
   wrap.addEventListener("click", e => { if (moved) { e.stopPropagation(); moved = false; } }, true);
   wrap.addEventListener("wheel", e => {
-    if (O !== "h") return;
+    if (O !== "h" || EMBED) return; // embedded, the wheel scrolls the host page
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Z.h : 1, [px, py] = local(e);
     if (e.ctrlKey || e.metaKey) zoomAt(px, py, Math.exp(-Math.max(-25, Math.min(25, e.deltaY * unit)) * 0.01)); // also a trackpad pinch
     else pan(-e.deltaX * unit, -e.deltaY * unit);
   }, { passive: false });
   let gesture = 1; // Safari's trackpad pinch
-  wrap.addEventListener("gesturestart", e => { e.preventDefault(); gesture = 1; });
-  wrap.addEventListener("gesturechange", e => { e.preventDefault(); const [px, py] = local(e); zoomAt(px, py, e.scale / gesture); gesture = e.scale; });
+  wrap.addEventListener("gesturestart", e => { if (EMBED) return; e.preventDefault(); gesture = 1; });
+  wrap.addEventListener("gesturechange", e => { if (EMBED) return; e.preventDefault(); const [px, py] = local(e); zoomAt(px, py, e.scale / gesture); gesture = e.scale; });
   $("#zin").onclick = () => zoomAt(Z.w / 2, Z.h / 2, 1.25);
   $("#zout").onclick = () => zoomAt(Z.w / 2, Z.h / 2, 0.8);
   $("#zfit").onclick = () => { Object.assign(Z, { k: Z.all }); view2d(); };
@@ -1045,6 +1079,12 @@ function theme() {
 $("#pill").textContent = `${plural(Head.nodes.length, "node")} · ${plural(Head.edges.length, "edge")}`;
 theme();
 rebuild();
+// Embedded, the page tells the host its height, so that the host sizes its frame to show it all.
+if (EMBED && window.parent !== window) {
+  const tell = () => window.parent.postMessage({ wiremap: "height", height: Math.ceil(document.documentElement.getBoundingClientRect().height) }, "*");
+  new ResizeObserver(tell).observe(document.body);
+  tell();
+}
 // hooks for the screenshot script
 window.WM = { views, N, D, Z, get view() { return view; } };
 </script>

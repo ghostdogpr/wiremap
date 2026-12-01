@@ -1,6 +1,6 @@
 # Extraction rules
 
-These rules choose between the models that `wiremap check` would accept.
+These rules choose between the models that `wiremap check` would accept. The syntax is in [format.md](format.md), and the commands in [cli.md](cli.md).
 
 ## Topology
 

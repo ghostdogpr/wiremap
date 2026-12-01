@@ -21,8 +21,8 @@ object Models {
 
   private lazy val spec: String = {
     def find(dir: Path): Option[Path] =
-      Option(dir).flatMap(d => Some(d.resolve("docs/format.md")).filter(Files.isRegularFile(_)).orElse(find(d.getParent)))
-    find(Paths.get("").toAbsolutePath).map(Files.readString).getOrElse(throw new IllegalStateException("docs/format.md not found"))
+      Option(dir).flatMap(d => Some(d.resolve("skills/wiremap/format.md")).filter(Files.isRegularFile(_)).orElse(find(d.getParent)))
+    find(Paths.get("").toAbsolutePath).map(Files.readString).getOrElse(throw new IllegalStateException("skills/wiremap/format.md not found"))
   }
 
   private def block(after: String): String = {
@@ -31,7 +31,7 @@ object Models {
     body.take(body.indexOf("```\n"))
   }
 
-  // The example of `docs/format.md`.
+  // The example of `skills/wiremap/format.md`.
   lazy val specModel: String    = block("wiremap/model.txt")
   lazy val specEvidence: String = block("wiremap/evidence.txt")
 

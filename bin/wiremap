@@ -1,0 +1,31 @@
+#!/bin/sh
+# The wiremap command for the Claude Code plugin, which puts this directory on the PATH of Claude's shell.
+#
+# On first use it downloads the release binary for this platform with the plugin's install.sh, checksum verified, into
+# ~/.cache/wiremap (or $XDG_CACHE_HOME/wiremap, or WIREMAP_CACHE_DIR), then runs it. Later runs use the cached binary
+# with no network call. To update it to the latest release, run any command with WIREMAP_UPDATE=1, such as
+# `WIREMAP_UPDATE=1 wiremap --version`; WIREMAP_VERSION=v0.1.0 picks a given release instead.
+#
+# A wiremap installed on your own PATH comes first: Claude Code puts plugin directories after the user's entries.
+set -eu
+
+cache="${WIREMAP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/wiremap}"
+binary="$cache/wiremap"
+
+if [ ! -x "$binary" ] || [ -n "${WIREMAP_UPDATE:-}" ]; then
+  # The plugin root is the parent of this script's directory, following a symbolic link to the script.
+  self="$0"
+  while [ -L "$self" ]; do
+    link="$(readlink "$self")"
+    case "$link" in
+      /*) self="$link" ;;
+      *) self="$(dirname "$self")/$link" ;;
+    esac
+  done
+  root="$(cd "$(dirname "$self")/.." && pwd)"
+  echo "wiremap: downloading the release binary into $cache" >&2
+  # install.sh reports its errors on stderr; its progress and PATH advice don't apply here.
+  WIREMAP_INSTALL_DIR="$cache" sh "$root/install.sh" > /dev/null
+fi
+
+exec "$binary" "$@"

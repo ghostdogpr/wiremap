@@ -1,0 +1,26 @@
+service orders on go {
+  call payment-provider : card
+  write orders-db : customer, order
+}
+service web on typescript {
+  call orders : card, customer, order
+}
+store orders-db on postgres
+external payment-provider outside
+actor user {
+  call web : card, customer, order
+}
+
+data card sensitive payment
+data customer sensitive pii
+data order
+
+group checkout {
+  member orders
+  member orders-db
+  member web
+}
+
+rule no call to any external carrying any pii
+rule no edge from orders carrying card except to payment-provider
+rule no write to orders-db except from orders

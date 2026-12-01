@@ -5,18 +5,20 @@ Wiremap is a command-line tool that checks, reports on and draws an architecture
 ## Modules
 
 - `model` holds the model: its format, parser and formatter, validator, model diff and change report. It uses fastparse. The report's golden tests include otel-demo models under `model/src/test/resources/otel/`, kept in canonical form and following the skill's rules.
-- `cli` is the `wiremap` command-line tool, with the `check`, `fmt`, `report` and `view` commands that `docs/cli.md` describes. It depends on `model`, uses mainargs, and is released as a GraalVM native image. `Main.run` runs a command line and returns its exit status, so tests call it with their own streams; tests never open a browser, so they set `CI` or pass `--no-open`.
+- `cli` is the `wiremap` command-line tool, with the `check`, `fmt`, `report` and `view` commands that `skills/wiremap/cli.md` describes. It depends on `model`, uses mainargs, and is released as a GraalVM native image. `Main.run` runs a command line and returns its exit status, so tests call it with their own streams; tests never open a browser, so they set `CI` or pass `--no-open`.
 
 Tests in both modules use munit.
 
-`skill/` is the agent skill that writes a model, updates it and reports a pull request's change. It points to `docs/format.md` for the syntax instead of repeating it, so when you change the format or the CLI's commands, check the skill too.
+`skills/wiremap/` is the agent skill that writes a model, updates it and reports a pull request's change. It holds the format spec, `format.md`, and the command reference, `cli.md`, which the docs site includes as pages, so the skill is self-contained and there is one copy of each. When you change the format or the CLI's commands, update them and check the rest of the skill too. The repository is its own plugin marketplace for Claude Code and Codex (`.claude-plugin/`). In Claude Code the plugin's `bin/` is on the `PATH` of Claude's shell: `bin/wiremap` downloads the release binary with `install.sh` into a user cache directory on first use and then runs it, so binaries never go in git.
 
 ## Building and testing
 
 - Run sbt with `sbt --client <command>`. Run `sbt --client reload` on its own when the build changes, and `sbt --client shutdown` before a command that needs new environment variables or JVM options.
 - `test` runs the tests of both modules.
 - `fmt` formats the sources and the build, and `check` verifies the formatting. Run `fmt` before you finish.
-- `cli/nativeImage` builds the native image at `target/out/jvm/scala-3.9.0/wiremap-cli/native-image/wiremap`. The plugin downloads GraalVM through Coursier, or uses `GRAALVM_HOME` when it is set. The version printed by `wiremap --version` is the build's `version`.
+- `cli/nativeImage` builds the native image at `target/out/jvm/scala-3.9.0/wiremap-cli/native-image/wiremap`. The plugin downloads GraalVM through Coursier, or uses `GRAALVM_HOME` when it is set. The version printed by `wiremap --version` is the build's `version`, which sbt-dynver takes from the git tag (`v0.1.0` gives `0.1.0`).
+- `.github/workflows/release.yml` builds the native image for each platform when a release is published, checks that it prints the release's version and the golden report of `model/src/test/resources/otel/457/` byte for byte, and uploads it compressed to the release; `install.sh` installs it from there.
+- `docs/` is the VitePress docs site; its reference pages include `skills/wiremap/format.md` and `cli.md`. `npm ci && npm run docs:build` in `docs/` builds it and fails on a dead link. Its live demo is the viewer page `docs/public/demo/bookshop.html`, embedded by `docs/.vitepress/theme/WiremapDemo.vue` with `?embed&theme=` and a tab (`?embed` shows only the map card, fitted whole, opens the full page on a click, and posts its height to the host): `scripts/docs-demo.sh` regenerates it from the made-up bookshop model in `docs/demo/{base,head}/`, so run it, with a `wiremap` built from this checkout, after changing that model or the viewer.
 
 ## Scala
 

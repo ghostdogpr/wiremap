@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ['main']
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Setup
+        uses: ghostdogpr/.github/actions/setup@v1
+      - name: Check formatting
+        run: sbt --server check
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Setup
+        uses: ghostdogpr/.github/actions/setup@v1
+      - name: Run tests
+        run: sbt --server test
