@@ -1,26 +1,26 @@
-service accountingservice on go {
+service accountingservice as AccountingService on go {
   consume orders : order
 }
-service adservice on java {
+service adservice as AdService on java {
   call flagd : feature-flag
 }
-service cartservice on csharp {
+service cartservice as CartService on csharp {
   call flagd : feature-flag
   write redis-cart : cart
 }
-service checkoutservice on go {
+service checkoutservice as CheckoutService on go {
   call cartservice : cart
   call currencyservice : currency-conversion
-  call emailservice : order
+  call emailservice : order-confirmation
   call paymentservice : charge
   call productcatalogservice : product
   call shippingservice : order, quote
   publish orders : order
 }
-service currencyservice on cpp
-service emailservice on ruby
+service currencyservice as CurrencyService on cpp
+service emailservice as EmailService on ruby
 service flagd
-service frauddetectionservice on kotlin {
+service frauddetectionservice as FraudDetectionService on kotlin {
   consume orders : order
 }
 service frontend on typescript {
@@ -32,16 +32,16 @@ service frontend on typescript {
   call recommendationservice
   call shippingservice : quote
 }
-service paymentservice on javascript
-service productcatalogservice on go {
+service paymentservice as PaymentService on javascript
+service productcatalogservice as ProductCatalogService on go {
   call flagd : feature-flag
 }
-service quoteservice on php
-service recommendationservice on python {
+service quoteservice as QuoteService on php
+service recommendationservice as RecommendationService on python {
   call flagd : feature-flag
   call productcatalogservice : product
 }
-service shippingservice on rust {
+service shippingservice as ShippingService on rust {
   call quoteservice
 }
 store redis-cart on redis
@@ -56,5 +56,6 @@ data charge schema pb/demo.proto sensitive payment
 data currency-conversion schema pb/demo.proto#CurrencyConversionRequest
 data feature-flag schema pb/demo.proto
 data order schema pb/demo.proto#OrderResult sensitive payment
+data order-confirmation schema pb/demo.proto sensitive pii
 data product schema pb/demo.proto#Product
 data quote schema pb/demo.proto sensitive pii

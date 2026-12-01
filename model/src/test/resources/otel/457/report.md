@@ -4,10 +4,10 @@
 
 ## Nodes
 
-- added `service accountingservice on go`
+- added `service accountingservice as AccountingService on go`
   - `at docker-compose.yml | accountingservice:`
   - `on go at src/accountingservice/go.mod | go 1.19`
-- added `service frauddetectionservice on kotlin`
+- added `service frauddetectionservice as FraudDetectionService on kotlin`
   - `at docker-compose.yml | frauddetectionservice:`
   - `on kotlin at src/frauddetectionservice/build.gradle.kts | kotlin("jvm") version "1.7.20"`
 - added `channel orders on kafka`

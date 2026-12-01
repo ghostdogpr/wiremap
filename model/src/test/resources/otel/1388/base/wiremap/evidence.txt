@@ -47,8 +47,8 @@ service emailservice {
 service featureflagservice {
   at docker-compose.yml | featureflagservice:
   on elixir at src/featureflagservice/mix.exs | elixir: "~> 1.14",
-  write ffspostgres at src/featureflagservice/lib/featureflagservice/application.ex | Featureflagservice.Repo,
-  write ffspostgres at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffspostgres:5432/ffs
+  write ffs at src/featureflagservice/lib/featureflagservice/application.ex | Featureflagservice.Repo,
+  write ffs at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffspostgres:5432/ffs
 }
 service frauddetectionservice {
   at docker-compose.yml | frauddetectionservice:
@@ -102,8 +102,8 @@ service shippingservice {
   call quoteservice at src/shippingservice/src/shipping_service/quote.rs | let client = ClientBuilder::new(reqwest::Client::new())
   call quoteservice at .env | QUOTE_SERVICE_ADDR=http://quoteservice:${QUOTE_SERVICE_PORT}
 }
-store ffspostgres {
-  at docker-compose.yml | ffspostgres:
+store ffs {
+  at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffspostgres:5432/ffs
   on postgres at src/ffspostgres/Dockerfile | FROM postgres:16.1-alpine
 }
 store redis-cart {

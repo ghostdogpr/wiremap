@@ -1,0 +1,77 @@
+---
+name: wiremap
+description: Write or update a repository's Wiremap model (`wiremap/model.txt` and `wiremap/evidence.txt`), or report what a pull request changes in its architecture. Use when asked to extract a Wiremap model, to update it for a change, or to report a PR's architecture change.
+---
+
+# Wiremap
+
+A Wiremap model describes one repository's architecture. The syntax and every constraint are in the format spec, `docs/format.md` in the wiremap repository (`../docs/format.md` from this file): read it before you write a model. Run `wiremap` from the repository root, or give it `--root`; `wiremap --help` gives its usage.
+
+Pick the mode:
+
+- **Extract**: the user asks for a model and the repository has no `wiremap/`, or asks for the model to be rebuilt.
+- **Update**: `wiremap/` exists and the code has changed since the model last matched it.
+- **PR report**: the user wants to know what a pull request changes in the architecture and the repository has no `wiremap/`. When it has one and the PR changes `wiremap/`, take the commits and unpack them as in steps 1 and 2, run `wiremap check --root <tmp>/head`, then `wiremap report --base <tmp>/base --root <tmp>/head`. When it has one and the PR doesn't change it, run Update on the PR's branch with the PR's base commit as its base: its last step prints the report.
+
+The model is **reproducible**: two agents extracting the same commit write the same model. When a rule in [extraction.md](extraction.md) settles a choice, follow it even where you would choose otherwise. When no rule settles it, make the choice and record it as a **judgment call**: one line naming the fact it affects and why. Judgment calls and the topology you used go in your final message, or in the PR description when you write one, never in a file under `wiremap/`.
+
+`rule` lines belong to the team: keep every one exactly as it is. When `check` reports an edge that breaks a rule, the edge stays as the code makes it, and a rule that names a node, group or data entry the model no longer has stays too. These are the **rule problems**: report each in your final message.
+
+## Extract
+
+1. Read [extraction.md](extraction.md) in full.
+2. Choose the topology, then list the nodes, then each node's edges, then the data and the groups, applying its rules. Read the code of every node: each edge comes from code or configuration you have read.
+3. Write `wiremap/model.txt` and `wiremap/evidence.txt`. When rebuilding, copy every `rule` line of the old model.
+4. Run `wiremap fmt`, then `wiremap check`. Fix every problem it reports and run `check` again, until it prints nothing or only rule problems.
+5. End with the topology, the judgment calls, and a proposed line for the repository's `AGENTS.md` (or its `CLAUDE.md` when it has only that), such as: "A change to the architecture (a service, store, channel or external system, a call or connection between them, the data they exchange) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`." Ask before adding it.
+
+## Update
+
+The **base** is the commit the model last matched: the one the user names, else the last commit that changed `wiremap/` (`git log -1 --format=%H -- wiremap/`). When no commit has `wiremap/` yet, the base is `HEAD` and the base model is a copy of the working `wiremap/` made before any edit.
+
+The model is edited, never re-extracted. Every fact the change doesn't touch stays exactly as it is, even where you would have extracted it differently: keep its ids, names, data and anchors. When you think an untouched fact is wrong, say so in your final message and leave it.
+
+1. Read [extraction.md](extraction.md) in full. Unpack the base's model into a new temporary directory: `mkdir -p <tmp> && git archive <base> wiremap | tar -x -C <tmp>`. `<tmp>/wiremap/` is the base model.
+2. List the changed files: `git diff --name-status -M <base>`, plus the untracked ones (`git ls-files --others --exclude-standard`). Leave out `wiremap/`.
+3. **Re-check every anchor in a changed file** (modified, renamed or deleted), and every anchor whose snippet holds a value the change sets elsewhere:
+   - the anchor still holds and the line still makes the fact: keep it as it is, even when the rest of the line changed;
+   - the file was renamed and the line is unchanged: change the path only;
+   - the line is gone or no longer makes the fact: replace it with the line that makes the fact now, chosen by the anchor rules. When no line makes it any more, the fact is gone: remove the node, edge, tech or member with its anchors.
+4. **Find what's new.** In every changed file that belongs to a node (its code, its build files, its configuration in the topology), that declares a workload, or that defines what an edge carries (a schema, a shared message type), apply the extraction rules.
+   - A new workload is a new node, extracted in full: name, tech, edges, data, groups.
+   - An edge is new only when the model has no edge with the same source, kind and target. Otherwise bring the existing edge's data and `via` to what the code now makes them.
+   - A node that only read a store and now changes it gets `write` in place of `read`, and the reverse when it stops changing it.
+   - A change to a node's build file or image re-checks its tech.
+   - A change to a file that states groups (a namespace, labels, CODEOWNERS, a doc) re-checks those groups.
+5. **Cascade.**
+   - Remove each data entry that no edge carries any more and no other entry names in its `from`, and each outside node with no edge to or from it any more.
+   - Remove a removed node from its groups, and a group left with no nodes, with the `group` lines that name it.
+   - Repeat until nothing more is removed.
+   - Keep each remaining data entry as it is. Its schema stays while the file still exists and still holds its `#Name`, even when the new edges reach the entity through another protocol. When every edge that carried it at base is removed or changed, or the change edits the type it is about, re-check its sensitivity at head.
+6. Run `wiremap fmt`, then `wiremap check`. Fix every problem it reports and run `check` again, until it prints nothing or only rule problems.
+7. Run `wiremap report --base <tmp>` and end with its output and the judgment calls.
+
+## PR report
+
+With no model, you write two **scoped models**, of the nodes the PR touches at its base and at its head, and `wiremap report` compares them. Nothing is written in the repository.
+
+1. Read [extraction.md](extraction.md) in full. Take the PR's base and head commits: the ones the user names, else the merge base with the default branch and `HEAD`.
+2. Unpack each commit into a new temporary directory: `mkdir -p <tmp>/base && git archive <commit> | tar -x -C <tmp>/base`, and the same for `<tmp>/head`.
+3. List the changed files: `git diff --name-status -M <base> <head>`.
+4. Find the **touched nodes**, at base and at head:
+   - every workload the PR declares, removes, or whose declaration it changes;
+   - every node whose code, build files or configuration in the topology the PR changes;
+   - every node with an edge that carries a schema or shared message type the PR changes: search both trees for its users;
+   - every node whose edges could reach a node the PR adds, removes or renames: search both trees for that node's address, database or topic name;
+   - every node that exists at only one of the two commits, such as a new channel or a removed store, even when it isn't a workload;
+   - every actor or node with an edge through a `via` whose routes the PR changes.
+5. Find the **touched groups**: every group that holds a touched node, and every group whose statement the PR changes (a namespace, labels, CODEOWNERS, a doc).
+6. Write `<tmp>/base/wiremap/` from the base tree and `<tmp>/head/wiremap/` from the head tree, applying the extraction rules in full to what each holds:
+   - the touched nodes that exist at that commit, in full: name, tech, own and tech anchors, every outgoing edge with its data, `via` and anchors;
+   - the touched groups that exist at that commit, in full, with every member and inner group and their anchors, an inner group written in full the same way;
+   - the data the edges carry, in full, and every entry their `from` names, recursively. An entry that both commits have goes in both models, even when no scoped edge carries it in one of them, so that it isn't reported as added or removed. At head, it keeps its base schema and sensitivity under the same terms as in Update's cascade;
+   - a **context node** for every other node an edge reaches or a group holds: its id, `as` name, tech, own and tech anchors, without its edges. A context node is written the same way in both models.
+
+   Write the base model first. In the head model, a fact both commits have keeps each base anchor that still holds at head and whose line still makes the fact, exactly as written at base; choose a new anchor only for one that doesn't.
+7. Run `wiremap fmt --root <dir>`, then `wiremap check --root <dir>`, for each of the two directories. Fix every problem and run `check` again, until the only problems left are `data … is carried by no edge` on the entries step 6 keeps in both models.
+8. Run `wiremap report --base <tmp>/base --root <tmp>/head` and end with its output, the touched nodes and groups, and the judgment calls.

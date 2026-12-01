@@ -1,11 +1,11 @@
-service accountingservice on go {
+service accountingservice as AccountingService on go {
   consume orders : order
 }
-service adservice on java
-service cartservice on csharp {
+service adservice as AdService on java
+service cartservice as CartService on csharp {
   write redis-cart : cart
 }
-service checkoutservice on go {
+service checkoutservice as CheckoutService on go {
   call cartservice : cart
   call currencyservice : currency-conversion
   call emailservice : order-confirmation
@@ -14,12 +14,12 @@ service checkoutservice on go {
   call shippingservice : order, quote
   publish orders : order
 }
-service currencyservice on cpp
-service emailservice on ruby
-service featureflagservice on elixir {
-  write ffs_postgres
+service currencyservice as CurrencyService on cpp
+service emailservice as EmailService on ruby
+service featureflagservice as FeatureFlagService on elixir {
+  write ffs
 }
-service frauddetectionservice on kotlin {
+service frauddetectionservice as FraudDetectionService on kotlin {
   consume orders : order
 }
 service frontend on typescript {
@@ -31,19 +31,19 @@ service frontend on typescript {
   call recommendationservice
   call shippingservice : quote
 }
-service paymentservice on javascript
-service productcatalogservice on go {
+service paymentservice as PaymentService on javascript
+service productcatalogservice as ProductCatalogService on go {
   call featureflagservice : feature-flag
 }
-service quoteservice on php
-service recommendationservice on python {
+service quoteservice as QuoteService on php
+service recommendationservice as RecommendationService on python {
   call featureflagservice : feature-flag
   call productcatalogservice : product
 }
-service shippingservice on rust {
+service shippingservice as ShippingService on rust {
   call quoteservice
 }
-store ffs_postgres on postgres
+store ffs on postgres
 store redis-cart on redis
 channel orders on kafka
 actor operator {

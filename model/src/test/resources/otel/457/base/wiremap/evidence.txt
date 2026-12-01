@@ -35,8 +35,8 @@ service emailservice {
 service featureflagservice {
   at docker-compose.yml | featureflagservice:
   on elixir at src/featureflagservice/mix.exs | elixir: "~> 1.12",
-  write ffs_postgres at src/featureflagservice/lib/featureflagservice/application.ex | Featureflagservice.Repo,
-  write ffs_postgres at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffs_postgres:5432/ffs
+  write ffs at src/featureflagservice/lib/featureflagservice/application.ex | Featureflagservice.Repo,
+  write ffs at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffs_postgres:5432/ffs
 }
 service frontend {
   at docker-compose.yml | frontend:
@@ -84,8 +84,8 @@ service shippingservice {
   call quoteservice at src/shippingservice/src/shipping_service/quote.rs | let req = client.request(Method::POST, quote_service_addr);
   call quoteservice at .env | QUOTE_SERVICE_ADDR=http://quoteservice:${QUOTE_SERVICE_PORT}
 }
-store ffs_postgres {
-  at docker-compose.yml | ffs_postgres:
+store ffs {
+  at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffs_postgres:5432/ffs
   on postgres at docker-compose.yml | image: postgres:14
 }
 store redis-cart {

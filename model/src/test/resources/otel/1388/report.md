@@ -6,11 +6,11 @@
 
 - added `service flagd`
   - `at docker-compose.yml | flagd:`
-- removed `service featureflagservice on elixir`
+- removed `service featureflagservice as FeatureFlagService on elixir`
   - `at docker-compose.yml | featureflagservice:`
   - `on elixir at src/featureflagservice/mix.exs | elixir: "~> 1.14",`
-- removed `store ffspostgres on postgres`
-  - `at docker-compose.yml | ffspostgres:`
+- removed `store ffs on postgres`
+  - `at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffspostgres:5432/ffs`
   - `on postgres at src/ffspostgres/Dockerfile | FROM postgres:16.1-alpine`
 - removed `actor operator`
 
@@ -39,7 +39,7 @@
 - `cartservice call featureflagservice : feature-flag`
   - `at src/cartservice/src/featureflags/FeatureFlagHelper.cs | _featureFlagServiceClient = new FeatureFlagService.FeatureFlagServiceClient(channel);`
   - `at .env | FEATURE_FLAG_GRPC_SERVICE_ADDR=featureflagservice:${FEATURE_FLAG_GRPC_SERVICE_PORT}`
-- `featureflagservice write ffspostgres`
+- `featureflagservice write ffs`
   - `at src/featureflagservice/lib/featureflagservice/application.ex | Featureflagservice.Repo,`
   - `at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffspostgres:5432/ffs`
 - `productcatalogservice call featureflagservice : feature-flag`

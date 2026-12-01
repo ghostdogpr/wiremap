@@ -1,8 +1,8 @@
 service accounting {
   at compose.full.yaml | accounting:
   on csharp at src/accounting/Accounting.csproj | <Project Sdk="Microsoft.NET.Sdk">
-  write astronomy-db at src/accounting/Consumer.cs | optionsBuilder.UseNpgsql(connectionString).UseSnakeCaseNamingConvention();
-  write astronomy-db at .env | POSTGRES_HOST=astronomy-db
+  write astronomy_db at src/accounting/Consumer.cs | optionsBuilder.UseNpgsql(connectionString).UseSnakeCaseNamingConvention();
+  write astronomy_db at compose.full.yaml | Password=${POSTGRES_ASTRONOMY_PASSWORD};Database=astronomy_db
   consume orders at src/accounting/Consumer.cs | _consumer.Subscribe(TopicName);
   consume orders at .env | KAFKA_TOPIC=orders
 }
@@ -99,8 +99,8 @@ service product-catalog {
   on go at src/product-catalog/go.mod | go 1.26.0
   call flagd at src/product-catalog/main.go | provider, err := flagd.NewProvider()
   call flagd at .env | FLAGD_HOST=flagd
-  read astronomy-db at src/product-catalog/main.go | db, err = otelsql.Open("postgres", connStr,
-  read astronomy-db at .env | POSTGRES_HOST=astronomy-db
+  read astronomy_db at src/product-catalog/main.go | db, err = otelsql.Open("postgres", connStr,
+  read astronomy_db at compose.yaml | @${POSTGRES_HOST}/astronomy_db?sslmode=disable
 }
 service quote {
   at compose.yaml | quote:
@@ -122,8 +122,8 @@ service shipping {
   call quote at src/shipping/src/shipping_service/quote.rs | let client = awc::Client::new();
   call quote at .env | QUOTE_ADDR=http://quote:${QUOTE_PORT}
 }
-store astronomy-db {
-  at compose.yaml | astronomy-db:
+store astronomy_db {
+  at compose.full.yaml | Password=${POSTGRES_ASTRONOMY_PASSWORD};Database=astronomy_db
   on postgres at .env | POSTGRES_IMAGE=postgres:18.6
 }
 store src/flagd {
