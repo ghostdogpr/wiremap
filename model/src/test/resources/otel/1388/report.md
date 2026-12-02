@@ -10,7 +10,7 @@
   - `at docker-compose.yml | featureflagservice:`
   - `on elixir at src/featureflagservice/mix.exs | elixir: "~> 1.14",`
 - removed `store ffs on postgres`
-  - `at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffspostgres:5432/ffs`
+  - `at docker-compose.yml | ffspostgres:5432/ffs`
   - `on postgres at src/ffspostgres/Dockerfile | FROM postgres:16.1-alpine`
 - removed `actor operator`
 
@@ -41,7 +41,7 @@
   - `at .env | FEATURE_FLAG_GRPC_SERVICE_ADDR=featureflagservice:${FEATURE_FLAG_GRPC_SERVICE_PORT}`
 - `featureflagservice write ffs`
   - `at src/featureflagservice/lib/featureflagservice/application.ex | Featureflagservice.Repo,`
-  - `at docker-compose.yml | - DATABASE_URL=ecto://ffs:ffs@ffspostgres:5432/ffs`
+  - `at docker-compose.yml | ffspostgres:5432/ffs`
 - `productcatalogservice call featureflagservice : feature-flag`
   - `at src/productcatalogservice/main.go | ffResponse, err := pb.NewFeatureFlagServiceClient(conn).GetFlag(ctx, &pb.GetFlagRequest{`
   - `at .env | FEATURE_FLAG_GRPC_SERVICE_ADDR=featureflagservice:${FEATURE_FLAG_GRPC_SERVICE_PORT}`

@@ -21,7 +21,7 @@ features:
     details: The Wiremap skill for Claude Code and Codex reads your code and writes the model.
     link: /guide/first-model
   - title: Backed by evidence
-    details: Every node and edge points to the code that makes it. <code>wiremap check</code> fails when it stops holding.
+    details: Every node and edge points to the line of code that makes it. <code>wiremap check</code> fails when that line is gone.
     link: /reference/format#evidence-and-anchors
   - title: Architecture rules
     details: Say what must never happen, and <code>check</code> fails on the edge that does it.

@@ -1,19 +1,28 @@
 package wiremap.model
 
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path}
+import java.nio.file.{Files, FileSystems, Path}
 
 /**
   * A tiny repository on disk with a model, its evidence and the files they point to.
   */
 object Fixture {
 
-  def repository(model: String, evidence: String, files: (String, String)*): Path = {
-    val root = Files.createTempDirectory("wiremap-test")
+  def repository(model: String, evidence: String, files: (String, String)*): Path =
+    repositoryIn(Files.createTempDirectory("wiremap-test"), model, evidence, files*)
+
+  def repositoryIn(root: Path, model: String, evidence: String, files: (String, String)*): Path = {
     write(root, Wiremap.ModelFile, model)
     write(root, Wiremap.EvidenceFile, evidence)
     files.foreach((path, content) => write(root, path, content))
     root
+  }
+
+  // A new directory in a zip file system of its own, the only one in its root: no directory above it holds `.git`, whatever is above the
+  // temporary directory.
+  def detachedDirectory(): Path = {
+    val zip = Files.createTempDirectory("wiremap-test").resolve("repository.zip")
+    Files.createDirectory(FileSystems.newFileSystem(zip, java.util.Map.of("create", "true")).getPath("/repository"))
   }
 
   def write(root: Path, path: String, content: String): Unit = {

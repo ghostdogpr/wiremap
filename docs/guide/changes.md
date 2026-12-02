@@ -56,7 +56,7 @@ It compares the model before and after the change and prints the report, ready f
 - removed `rule no call to any external carrying any pii`
 ```
 
-`wiremap report --link` ends the report with a link that opens the change in the viewer this site hosts: the change travels in the link itself, after its `#`, and never reaches a server. Ask it to open the change in the viewer, and the Change tab plays it:
+`wiremap report --link` ends the report with a link that opens the change in the viewer this site hosts: the change travels in the link itself, after its `#`, and never reaches a server. The report and the link both hold the anchors' snippets, lines copied from your code and configuration, so anyone you give them to can read those lines. Ask it to open the change in the viewer, and the Change tab plays it:
 
 <WiremapDemo view="change" />
 

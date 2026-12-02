@@ -7,7 +7,7 @@
 **Track your architecture.** A map of your system and how it evolves, maintained by an agent.
 
 - **Written by your agent**: the Wiremap skill for Claude Code and Codex reads your code and writes the model.
-- **Backed by evidence**: every node and edge points to the code that makes it. `wiremap check` fails when it stops holding.
+- **Backed by evidence**: every node and edge points to the line of code that makes it. `wiremap check` fails when that line is gone.
 - **Architecture rules**: say what must never happen, and `check` fails on the edge that does it.
 - **Review the architecture**: a change report for each pull request, and an interactive map of the system and its data.
 
@@ -15,7 +15,7 @@
 
 ## Install
 
-In Claude Code, the plugin brings both the skill and the `wiremap` command, which downloads its binary on first use:
+In Claude Code, the plugin brings both the skill and the `wiremap` command, which downloads the release the skill needs on first use:
 
 ```
 /plugin marketplace add ghostdogpr/wiremap
@@ -38,7 +38,7 @@ In the repository you want to map, ask your agent:
 
 > Extract a Wiremap model of this repository.
 
-It writes `wiremap/model.txt` and `wiremap/evidence.txt` and runs `wiremap check` until the model is valid. Then look at it, and commit `wiremap/` with the code:
+It writes `wiremap/model.txt` and `wiremap/evidence.txt`, runs `wiremap check` until the model is valid, and ends with the choices it made, which you can keep as conventions in `wiremap/conventions.md`. Then look at it, and commit `wiremap/` with the code:
 
 ```bash
 wiremap check

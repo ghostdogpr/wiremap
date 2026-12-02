@@ -925,8 +925,10 @@ class ValidatorSuite extends munit.FunSuite {
       "  at deploy.yaml | b:\n",
       "  at /deploy.yaml | b:\n  at deploy\\b.yaml | b:\n  at ./deploy.yaml | b:\n  at src//a.go | b:\n  at wiremap/model.txt | b\n"
     )
+    // In a directory with nothing above it, so that no `.git` above the temporary directory is the git root.
+    val root     = Fixture.repositoryIn(Fixture.detachedDirectory(), baseModel, evidence, baseFiles*)
     assertEquals(
-      check(baseModel, evidence),
+      Wiremap.validate(root).map(_.render),
       List(
         e(6, "`/deploy.yaml` starts with /, but no directory at or above the repository root holds .git\n  at /deploy.yaml | b:"),
         e(7, "`deploy\\b.yaml` must use / as its separator\n  at deploy\\b.yaml | b:"),
@@ -969,8 +971,16 @@ class ValidatorSuite extends munit.FunSuite {
   }
 
   // A git repository at `git`, holding the files given, with the model of `root` inside it.
-  private def gitRepository(root: String, model: String, evidence: String, files: (String, String)*): java.nio.file.Path = {
-    val git = Files.createTempDirectory("wiremap-test")
+  private def gitRepository(root: String, model: String, evidence: String, files: (String, String)*): java.nio.file.Path =
+    gitRepositoryIn(Files.createTempDirectory("wiremap-test"), root, model, evidence, files*)
+
+  private def gitRepositoryIn(
+    git: java.nio.file.Path,
+    root: String,
+    model: String,
+    evidence: String,
+    files: (String, String)*
+  ): java.nio.file.Path = {
     Files.createDirectory(git.resolve(".git")): Unit
     Fixture.write(git, s"$root/${Wiremap.ModelFile}", model)
     Fixture.write(git, s"$root/${Wiremap.EvidenceFile}", evidence)
@@ -982,7 +992,8 @@ class ValidatorSuite extends munit.FunSuite {
     val model    = baseModel.replace("data x\n", "data x schema /proto/x.proto#X\n")
     val evidence = baseEvidence.replace("call b at src/a.go | b.New()", "call b at /shared/client.go | b.New()")
     val files    = List("services/a/deploy.yaml" -> "a:\nb:\n", "shared/client.go" -> "b.New()\n", "proto/x.proto" -> "message X {}\n")
-    val git      = gitRepository("services/a", model, evidence, files*)
+    // With nothing above it, so that once its .git is removed no .git above the temporary directory takes its place.
+    val git      = gitRepositoryIn(Fixture.detachedDirectory(), "services/a", model, evidence, files*)
     assertEquals(Wiremap.validate(git.resolve("services/a")).map(_.render), Nil)
     // A worktree's .git is a file.
     Files.delete(git.resolve(".git"))

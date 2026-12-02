@@ -7,10 +7,10 @@
 /plugin install wiremap@wiremap
 ```
 
-This installs the skill and the `wiremap` command, which downloads its binary the first time Claude runs it.
+This installs the skill and the `wiremap` command, which downloads the release the skill needs the first time Claude runs it, and again when a plugin update needs a newer one.
 
 ::: info
-The plugin's `wiremap` is on the `PATH` of Claude's shell only. To run `wiremap` in your own terminal, install it as below; that one takes precedence. To update the plugin's binary, ask Claude to run `WIREMAP_UPDATE=1 wiremap --version`.
+The plugin's `wiremap` is on the `PATH` of Claude's shell only. To run `wiremap` in your own terminal, install it as below; that one takes precedence, so keep it at least as recent as the skill needs: the skill checks and offers to update it.
 :::
 
 ## Codex
@@ -23,7 +23,7 @@ codex plugin add wiremap@wiremap
 This installs the skill; install the command as below.
 
 ::: tip
-If `wiremap` is missing, the skill asks before running the install script for you.
+If `wiremap` is missing, or older than the release the skill needs, the skill asks before running the install script for you.
 :::
 
 ## Other agents
@@ -44,7 +44,7 @@ Then install the command as below.
 curl -fsSL https://raw.githubusercontent.com/ghostdogpr/wiremap/main/install.sh | sh
 ```
 
-This installs `wiremap` in `~/.local/bin` on Linux and macOS; set `WIREMAP_INSTALL_DIR` to install it elsewhere.
+This installs the latest `wiremap` in `~/.local/bin` on Linux and macOS; set `WIREMAP_INSTALL_DIR` to install it elsewhere, and `WIREMAP_VERSION` (such as `v0.1.0`) for another release.
 
 ::: warning Linux
 The binary needs glibc 2.34 or later (Ubuntu 22.04, Debian 12, RHEL 9 and later) and zlib.
