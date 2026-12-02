@@ -62,7 +62,7 @@ object Layout {
   def compute(model: Model, mode: Mode, apart: (NodeId, EdgeKind, NodeId) => Int = (_, _, _) => 0): Layout =
     Builder(Graph(model), mode, apart).layout
 
-  // The arrowhead at the end of a path: 7 long and 6.8 wide, pointing the way the path ends.
+  // The arrowhead at the end of a path: 10.5 long and 10.2 wide, pointing the way the path ends.
   private[viewer] def arrowhead(path: List[Segment]): List[Point] = path.lastOption.fold(Nil) { last =>
     val tip  = last.end
     val from = last match {
@@ -74,9 +74,9 @@ object Layout {
     val len  = math.hypot(dx, dy).max(1e-9)
     val ux   = dx / len
     val uy   = dy / len
-    val bx   = tip.x - ux * 7
-    val by   = tip.y - uy * 7
-    List(tip, Point(bx - uy * 3.4, by + ux * 3.4), Point(bx + uy * 3.4, by - ux * 3.4))
+    val bx   = tip.x - ux * 10.5
+    val by   = tip.y - uy * 10.5
+    List(tip, Point(bx - uy * 5.1, by + ux * 5.1), Point(bx + uy * 5.1, by - ux * 5.1))
   }
 }
 
