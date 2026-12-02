@@ -166,6 +166,24 @@ class ViewerSuite extends munit.FunSuite {
     assertNotEquals(path("read"), path("write"))
   }
 
+  test("a publish and a consume between one node and channel are drawn on one line, and on two on the Change tab when only one changed") {
+    val before                                    = Models.model("service a {\n  publish t\n}\nchannel t\n")
+    val after                                     = Models.model("service a {\n  publish t\n  consume t\n}\nchannel t\n")
+    val json                                      = data(Viewer.page(after, Models.evidence(""), Some(before)))
+    def geometry(id: String, key: String): String =
+      s"\"id\":\"$id\",.*?\"$key\":(\\{[^}]*\\})".r.findFirstMatchIn(json).fold("")(_.group(1))
+    // On the Map one of the two names the other, whose line it runs on; the page draws that line with both heads.
+    List("h", "v").foreach { key =>
+      val withs = List("a publish t", "a consume t").map(id => geometry(id, key)).filter(_.contains("\"with\""))
+      assertEquals(withs.size, 1, json)
+      assert(withs.exists(w => w.contains("\"with\":\"a publish t\"") || w.contains("\"with\":\"a consume t\"")), json)
+    }
+    List("hc", "vc").foreach(key => List("a publish t", "a consume t").foreach(id => assert(!geometry(id, key).contains("\"with\""), json)))
+    // The page lets either edge stand for the line it shares.
+    assert(specPage.contains("if (geo.with && EM.has(geo.with) && EM.get(geo.with)[K]) { twins.push(e); continue; }"))
+    assert(specPage.contains("R.edges.set(e.id, r);"))
+  }
+
   // The positions of nodes, the paths of edges and the regions of groups, in both layouts.
   private def drawn(json: String): List[String] = "\"[hv]\":\\{[^}]*\\}".r.findAllIn(json).toList
 

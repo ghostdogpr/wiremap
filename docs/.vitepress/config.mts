@@ -31,6 +31,7 @@ export default defineConfig({
           { text: 'Your first model', link: '/guide/first-model' },
           { text: 'Track changes', link: '/guide/changes' },
           { text: 'Enforce rules', link: '/guide/rules' },
+          { text: 'Examples', link: '/guide/examples' },
         ]
       },
       {

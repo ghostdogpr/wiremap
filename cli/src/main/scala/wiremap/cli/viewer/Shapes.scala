@@ -52,13 +52,13 @@ object Shapes {
       case Mode.Wide   => wide(kind, label, caption)
       case Mode.Narrow => narrow(kind, label, caption)
     }
-    if (loop) shape.copy(loop = List(selfLoop(kind, shape, mode))) else shape
+    if (loop) shape.copy(loop = selfLoop(kind, shape, mode)) else shape
   }
 
   // Wide: up from the top of the glyph, left of the change badge on a glyph wide enough to hold both, and back down to it, clockwise as the
   // map flows. Narrow: out of the left side above the centre and back in below it, the way the map flows down. Both ends are on the
-  // outline the page draws, and meet it nearly square, so that the arrowhead points into it.
-  private def selfLoop(kind: NodeKind, shape: Shape, mode: Mode): Segment = {
+  // outline the page draws, and the loop reaches it square, in a straight run, so that the arrowhead points into it.
+  private def selfLoop(kind: NodeKind, shape: Shape, mode: Mode): List[Segment] = {
     val hw                                   = shape.halfWidth
     // The height of a circle of radius `r` at `d` from its centre.
     def circle(r: Double, d: Double): Double = math.sqrt(r * r - d * d)
@@ -76,7 +76,8 @@ object Shapes {
           case NodeKind.Channel => -circle(9, x)
           case _                => shape.glyph.top
         }
-        Segment.Curve(Point(a, top(a)), Point(a - 2, top(a) - 20), Point(b + 2, top(b) - 20), Point(b, top(b)))
+        val run                    = Point(b, top(b) - Layout.HeadRun)
+        List(Segment.Curve(Point(a, top(a)), Point(a - 2, top(a) - 20), Point(b, top(b) - 20), run), Segment.Line(run, Point(b, top(b))))
       case Mode.Narrow =>
         val y    = if (kind == NodeKind.Channel) 4.0 else 7.0
         val side = kind match {
@@ -86,7 +87,8 @@ object Shapes {
           case NodeKind.Channel  => -circle(7.5, y)
           case _                 => shape.glyph.left
         }
-        Segment.Curve(Point(side, -y), Point(side - 20, -y - 2), Point(side - 20, y + 2), Point(side, y))
+        val run  = Point(side - Layout.HeadRun, y)
+        List(Segment.Curve(Point(side, -y), Point(side - 20, -y - 2), Point(side - 20, y), run), Segment.Line(run, Point(side, y)))
     }
   }
 
@@ -134,6 +136,50 @@ object Shapes {
         }
         val name  = plates(plate(Text.sans(label, 11), 0, 30, 11), caption, 0, 41, size, centred = true)
         Shape(glyph, List(name), Point(0, -16), Point(0, name.bottom + 2), glyph.right)
+    }
+  }
+
+  // How far from the middle of the side where edges leave or arrive their points may spread, so that an arrowhead there still meets the
+  // outline square enough and keeps clear of the label beside a hub.
+  def reach(kind: NodeKind, shape: Shape, mode: Mode, leaving: Boolean): Double = (mode, kind) match {
+    case (Mode.Wide, NodeKind.Channel)                                    => 7.0
+    case (Mode.Narrow, NodeKind.Channel)                                  => 5.5
+    case (Mode.Wide, NodeKind.Store | NodeKind.Actor)                     => 14.0
+    case (Mode.Wide, _)                                                   => 13.0
+    // Narrow: edges leave below the label, across its plate.
+    case (Mode.Narrow, _) if leaving                                      => shape.labels.headOption.fold(10.0)(l => (l.width / 2 - 4).min(12).max(4))
+    case (Mode.Narrow, NodeKind.External | NodeKind.Job | NodeKind.Actor) => 10.0
+    case (Mode.Narrow, _)                                                 => 12.0
+  }
+
+  // Where an edge leaves or arrives `offset` across from the middle of the side, relative to the node's centre: on the outline the page
+  // draws, which a rounded corner, a cylinder's top, a hexagon's or a job's point and a circle bend away from the side's middle.
+  def port(kind: NodeKind, shape: Shape, mode: Mode, leaving: Boolean, offset: Double): Point = {
+    val middle                             = if (leaving) shape.out else shape.in
+    val o                                  = offset.abs
+    // How far in a circle of radius `r` is at `d` from its middle, and a side that runs straight for `flat` and then rounds with radius `r`.
+    def bend(r: Double, d: Double): Double = r - math.sqrt((r * r - d * d).max(0))
+    def circle(r: Double): Double          = bend(r, o)
+    def corner(flat: Double, r: Double)    = bend(r, (o - flat).max(0))
+    // How far the outline lies from the side's middle towards the centre, at this offset.
+    val inset                              = (mode, kind) match {
+      case (_, NodeKind.Channel)            => circle(math.hypot(middle.x, middle.y))
+      case (Mode.Wide, NodeKind.Actor)      => circle(22)
+      case (Mode.Wide, NodeKind.Service)    => corner(9, 10)
+      case (Mode.Wide, NodeKind.External)   => 10 * o / 19
+      case (Mode.Wide, NodeKind.Job)        => if (leaving) 10 * o / 19 else -8 * o / 19
+      case (Mode.Wide, NodeKind.Store)      => 0.0
+      case (Mode.Narrow, _) if leaving      => 0.0
+      case (Mode.Narrow, NodeKind.Actor)    => circle(16)
+      case (Mode.Narrow, NodeKind.Service)  => corner(7, 9)
+      case (Mode.Narrow, NodeKind.Store)    => 5 - 5 * math.sqrt((1 - (o / 17) * (o / 17)).max(0))
+      case (Mode.Narrow, NodeKind.External) => (o - 10).max(0) * 16 / 6
+      case (Mode.Narrow, NodeKind.Job)      => (offset - 10).max(0) * 16 / 6
+    }
+    val inward                             = if (leaving) -inset else inset
+    mode match {
+      case Mode.Wide   => Point(middle.x + inward, offset)
+      case Mode.Narrow => Point(offset, middle.y + inward)
     }
   }
 

@@ -194,7 +194,14 @@ object Viewer {
     val nodeAt                                                                                         = drawn(_.nodes, _.id) { p =>
       Json.obj("x" -> Json.Num(p.center.x), "y" -> Json.Num(p.center.y), "hw" -> Json.Num(p.shape.halfWidth))
     }
-    val routeAt                                                                                        = drawn(_.edges, r => (r.source, r.kind, r.target))(r => Json.obj("d" -> Json.str(path(r)), "head" -> Json.str(head(r))))
+    // An edge on the line of another, the other edge of a publish and a consume between the same nodes, names it: the page draws that line
+    // with both heads.
+    val routeAt                                                                                        = drawn(_.edges, r => (r.source, r.kind, r.target)) { r =>
+      Json.Obj(
+        List("d" -> Json.str(path(r)), "head" -> Json.str(head(r))) ++
+          r.line.map((s, k, t) => "with" -> Json.str(s"${s.value} ${k.keyword} ${t.value}"))
+      )
+    }
     def region(r: Region): Json                                                                        = Json.obj(
       "box"  -> Json.arr(List(r.box.left, r.box.top, r.box.width, r.box.height).map(Json.Num(_))),
       "name" -> Json.arr(List(r.name.left, r.name.top + Shapes.NameAscent).map(Json.Num(_)))

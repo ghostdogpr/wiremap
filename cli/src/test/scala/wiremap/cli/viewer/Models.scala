@@ -19,11 +19,17 @@ object Models {
     case Left(problems) => throw new IllegalArgumentException(problems.map(_.render).mkString("\n"))
   }
 
-  private lazy val spec: String = {
+  // A file of the repository, found from the working directory up.
+  private def file(path: String): String = {
     def find(dir: Path): Option[Path] =
-      Option(dir).flatMap(d => Some(d.resolve("skills/wiremap/format.md")).filter(Files.isRegularFile(_)).orElse(find(d.getParent)))
-    find(Paths.get("").toAbsolutePath).map(Files.readString).getOrElse(throw new IllegalStateException("skills/wiremap/format.md not found"))
+      Option(dir).flatMap(d => Some(d.resolve(path)).filter(Files.isRegularFile(_)).orElse(find(d.getParent)))
+    find(Paths.get("").toAbsolutePath).map(Files.readString).getOrElse(throw new IllegalStateException(s"$path not found"))
   }
+
+  private lazy val spec: String = file("skills/wiremap/format.md")
+
+  // The head model of an otel-demo pull request among the report's golden tests.
+  def otel(pr: Int): String = file(s"model/src/test/resources/otel/$pr/head/wiremap/model.txt")
 
   private def block(after: String): String = {
     val start = spec.indexOf(s"`$after`:\n\n```\n")

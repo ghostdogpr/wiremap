@@ -1,6 +1,6 @@
 package wiremap.cli.viewer
 
-import wiremap.model.{EdgeKind, Model, NodeKind}
+import wiremap.model.{EdgeKind, Model, NodeId, NodeKind}
 
 class LayoutSuite extends munit.FunSuite {
 
@@ -191,8 +191,11 @@ class LayoutSuite extends munit.FunSuite {
     }
 
   // Whether two edges may share a line: they leave the same node, or reach the same node, with the same kind, such as a hub's calls or the
-  // publishes into a channel.
-  private def merge(a: Route, b: Route): Boolean = a.kind == b.kind && (a.from == b.from || a.to == b.to)
+  // publishes into a channel, or they are a publish and a consume between the same node and channel, on one line.
+  private def merge(a: Route, b: Route): Boolean =
+    a.kind == b.kind && (a.from == b.from || a.to == b.to) || a.line.contains(key(b)) || b.line.contains(key(a))
+
+  private def key(r: Route): (NodeId, EdgeKind, NodeId) = (r.source, r.kind, r.target)
 
   test("edges run together only when they leave or reach the same node with the same kind: two calls between the same services do not") {
     for {
@@ -256,6 +259,191 @@ class LayoutSuite extends munit.FunSuite {
         if (mode == Mode.Wide) List(hull.left - region.box.left, region.box.right - hull.right)
         else List(hull.top - region.box.top, region.box.bottom - hull.bottom)
       ends.foreach(d => assert(d >= 0 && d <= 40, s"$name $mode: ${region.box} around $hull"))
+    }
+  }
+
+  // How far apart two convex polygons are: zero when they overlap.
+  private def distance(a: List[Point], b: List[Point]): Double = {
+    def sides(p: List[Point]): List[(Point, Point)]     = p.zip(p.drop(1) ++ p.take(1))
+    def apart(p: List[Point], q: List[Point]): Boolean  = sides(p).exists { (u, v) =>
+      val (nx, ny) = (v.y - u.y, u.x - v.x)
+      val (lo, hi) = (p.map(w => nx * w.x + ny * w.y), q.map(w => nx * w.x + ny * w.y))
+      hi.min > lo.max || lo.min > hi.max
+    }
+    def toSegment(w: Point, u: Point, v: Point): Double = {
+      val (dx, dy) = (v.x - u.x, v.y - u.y)
+      val t        = (((w.x - u.x) * dx + (w.y - u.y) * dy) / (dx * dx + dy * dy).max(1e-9)).max(0).min(1)
+      math.hypot(w.x - u.x - t * dx, w.y - u.y - t * dy)
+    }
+    if (!apart(a, b) && !apart(b, a)) 0.0
+    else (a.flatMap(w => sides(b).map(toSegment(w, _, _))) ++ b.flatMap(w => sides(a).map(toSegment(w, _, _)))).min
+  }
+
+  // Edges of one kind that reach a node from the same way share their line, and their heads are one head.
+  private def shared(a: Route, b: Route): Boolean = a.head.zip(b.head).forall((p, q) => math.hypot(p.x - q.x, p.y - q.y) < 0.01)
+
+  test("no two arrowheads at a node overlap: edges that end on the same side of it end apart, a read's outline included") {
+    // In the otel demo, flagd reads src/flagd and flagd-ui writes it, from either side of it.
+    val models = ("otel 3966" -> Models.otel(3966)) :: ("pair" -> pair) :: ("bus" -> bus) :: fixtures
+    for {
+      (name, text) <- models
+      mode         <- Mode.values
+    } {
+      val layout = Layout.compute(Models.model(text), mode)
+      layout.edges.groupBy(_.to).foreach { (node, routes) =>
+        for {
+          (a, i) <- routes.zipWithIndex
+          b      <- routes.drop(i + 1) if !shared(a, b)
+        } {
+          val gap = distance(a.head, b.head)
+          assert(
+            gap >= 1.5,
+            s"$name $mode at ${node.value}: ${a.source.value} ${a.kind.keyword} and ${b.source.value} ${b.kind.keyword} heads $gap apart"
+          )
+        }
+      }
+    }
+  }
+
+  // Whether two polylines cross, at a point inside both their pieces.
+  private def cross(a: List[Point], b: List[Point]): Boolean = {
+    def hit(p: Point, q: Point, u: Point, v: Point): Boolean = {
+      val d = (q.x - p.x) * (v.y - u.y) - (q.y - p.y) * (v.x - u.x)
+      d.abs > 1e-9 && {
+        val s = ((u.x - p.x) * (v.y - u.y) - (u.y - p.y) * (v.x - u.x)) / d
+        val t = ((u.x - p.x) * (q.y - p.y) - (u.y - p.y) * (q.x - p.x)) / d
+        s > 1e-6 && s < 1 - 1e-6 && t > 1e-6 && t < 1 - 1e-6
+      }
+    }
+    a.zip(a.drop(1)).exists((p, q) => b.zip(b.drop(1)).exists((u, v) => hit(p, q, u, v)))
+  }
+
+  test("edges that end on one side of a node at different points don't cross beside it: each point is where its edges come from") {
+    val crossings       = for {
+      (name, text) <- ("otel 3966" -> Models.otel(3966)) :: ("bus" -> bus) :: ("pair" -> pair) :: fixtures
+      mode         <- Mode.values.toList
+    } yield {
+      val layout                  = Layout.compute(Models.model(text), mode)
+      def along(p: Point): Double = if (mode == Mode.Wide) p.x else p.y
+      layout.nodes.flatMap { n =>
+        val box      = n.box
+        val (lo, hi) = if (mode == Mode.Wide) (box.left, box.right) else (box.top, box.bottom)
+        // Each line drawn at the node with the point it ends at there and the side, before or after the node along the flow, and the
+        // piece of it beside the node: in the node's band and the gap next to it, up to 30 units from it.
+        val ends     = layout.edges.filter(r => r.line.isEmpty && r.source != r.target && (r.source == n.id || r.target == n.id)).flatMap { r =>
+          val points = r.path.flatMap(_.sample(1.0))
+          List(points.headOption, points.lastOption).flatten.filter(p => n.box.grow(12).contains(p, 0)).map { e =>
+            val before = along(e) < along(n.center)
+            (
+              r,
+              e,
+              before,
+              points
+                .filter(p => if (before) along(p) >= lo - 30 && along(p) <= along(n.center) else along(p) <= hi + 30 && along(p) >= along(n.center))
+            )
+          }
+        }
+        for {
+          ((a, ea, sa, pa), i) <- ends.zipWithIndex
+          (b, eb, sb, pb)      <- ends.drop(i + 1) if sa == sb && math.hypot(ea.x - eb.x, ea.y - eb.y) > 0.5 && cross(pa, pb)
+        } yield s"$name $mode at ${n.id.value}: ${key(a)} and ${key(b)}"
+      }
+    }
+    // The large model has sides with more points than they have room for, where a point's edges can't all part where others come
+    // between them, and a few cross.
+    val (large, others) = crossings.flatten.partition(_.startsWith("large "))
+    assertEquals(others, Nil)
+    assert(large.size <= 3, large)
+  }
+
+  test("every edge reaches its arrowhead in a straight line along the head's axis that meets the middle of its base") {
+    val problems = for {
+      (name, text) <- ("otel 3966" -> Models.otel(3966)) :: ("bus" -> bus) :: ("pair" -> pair) :: fixtures
+      mode         <- Mode.values.toList
+      r            <- Layout.compute(Models.model(text), mode).edges
+    } yield (r.path.lastOption, r.head) match {
+      case (Some(Segment.Line(from, to)), List(tip, left, right)) =>
+        val base     = Point((left.x + right.x) / 2, (left.y + right.y) / 2)
+        val (ax, ay) = (tip.x - base.x, tip.y - base.y)
+        val (lx, ly) = (to.x - from.x, to.y - from.y)
+        val along    = math.hypot(lx, ly)
+        // Ending at the tip, in the head's direction, and running back past its base.
+        val ok       = math.hypot(to.x - tip.x, to.y - tip.y) < 0.01 && (ax * ly - ay * lx).abs / (math.hypot(ax, ay) * along).max(1e-9) < 1e-6 &&
+          ax * lx + ay * ly > 0 && along >= math.hypot(ax, ay) + 1
+        Option.when(!ok)(s"$name $mode ${key(r)}: ${r.path.lastOption} and head ${r.head}")
+      case (last, _)                                              => Some(s"$name $mode ${key(r)}: ends in $last")
+    }
+    assertEquals(problems.flatten, Nil)
+  }
+
+  // Two services that publish to a channel and consume from it, a third that only publishes to it and a fourth that only consumes.
+  private val bus: String =
+    """service orders {
+      |  publish events
+      |  consume events
+      |}
+      |service payments {
+      |  publish events
+      |  consume events
+      |}
+      |service catalog {
+      |  publish events
+      |}
+      |service mailer {
+      |  consume events
+      |}
+      |channel events
+      |""".stripMargin
+
+  test("a node that publishes to a channel and consumes from it has one line between them, with a head at each end") {
+    for {
+      (name, text) <- List("bus" -> bus, "tangled" -> Models.tangled)
+      mode         <- Mode.values
+    } {
+      val layout                            = Layout.compute(Models.model(text), mode)
+      val routes                            = layout.edges.map(r => key(r) -> r).toMap
+      val pairs                             = layout.edges.filter(_.kind == EdgeKind.Publish).flatMap(p => routes.get((p.source, EdgeKind.Consume, p.target)).map(p -> _))
+      assert(pairs.nonEmpty, s"$name $mode")
+      pairs.foreach { (publish, consume) =>
+        val id             = s"$name $mode ${publish.source.value}"
+        // One of the two names the other, whose line it runs on the other way, ending where the other starts.
+        assertEquals(List(publish.line, consume.line).flatten.size, 1, id)
+        val (drawn, other) = if (consume.line.contains(key(publish))) (publish, consume) else (consume, publish)
+        assertEquals(other.line, Some(key(drawn)), id)
+        assertEquals(other.path, drawn.path.reverse.map(_.reverse), id)
+        assertNotEquals(other.head, drawn.head, id)
+        assert(distance(other.head, drawn.head) > 10, id)
+      }
+      // Where a pair's line ends, it shares its point only with lines that end there with a head of the same kind, as a hub's publishes
+      // do: wherever heads are, they are of one kind, and every line ending there has one of them.
+      def near(a: Point, b: Point): Boolean = math.hypot(a.x - b.x, a.y - b.y) < 0.01
+      val heads                             = layout.edges.flatMap(r => r.head.headOption.map(_ -> r))
+      layout.edges.filter(_.line.isEmpty).foreach { o =>
+        (o.path.headOption.map(_.start).toList ++ o.path.lastOption.map(_.end)).foreach { p =>
+          val here = heads.filter((tip, _) => near(tip, p)).map(_._2)
+          if (here.nonEmpty) {
+            assertEquals(here.map(_.kind).distinct.size, 1, s"$name $mode: ${here.map(key)}")
+            assert(here.exists(h => (h eq o) || h.line.contains(key(o))), s"$name $mode: ${key(o)} ends among ${here.map(key)} without a head")
+          }
+        }
+      }
+    }
+  }
+
+  test("on the Change tab, a publish and a consume of one node and channel changed in different ways have lines of their own") {
+    val model = Models.model(bus)
+    Mode.values.foreach { mode =>
+      val apart  = (s: NodeId, k: EdgeKind, _: NodeId) => if (s.value == "orders" && k == EdgeKind.Consume) 1 else 0
+      val routes = Layout.compute(model, mode, apart).edges.map(r => key(r) -> r).toMap
+      val orders = List(EdgeKind.Publish, EdgeKind.Consume).flatMap(k => routes.get((NodeId("orders"), k, NodeId("events"))))
+      assertEquals(orders.size, 2, mode)
+      assert(orders.forall(_.line.isEmpty), mode)
+      // The other pair, the same in both sets, still shares its line.
+      assert(
+        routes.get((NodeId("payments"), EdgeKind.Consume, NodeId("events"))).exists(_.line.isDefined) ||
+          routes.get((NodeId("payments"), EdgeKind.Publish, NodeId("events"))).exists(_.line.isDefined),
+        mode
+      )
     }
   }
 

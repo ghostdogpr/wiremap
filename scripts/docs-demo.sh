@@ -4,8 +4,9 @@
 # page's variant, docs/demo/violation/, the head with its rule on externals but not the rule's exception for the carrier, so that
 # shipping's call to the carrier breaks it, and its page, docs/public/demo/bookshop-violation.html. The track changes page's variant,
 # docs/demo/proposal/, is the head with a planned notifications service that consumes order-placed, and its page,
-# docs/public/demo/bookshop-proposal.html, has the Change tab from the head to it. Last, it writes docs/public/view/index.html, the viewer the site hosts for the links of `--link`: the demo page
-# with its data taken out.
+# docs/public/demo/bookshop-proposal.html, has the Change tab from the head to it. It writes docs/public/view/index.html, the viewer the site hosts for the links of `--link`: the demo page
+# with its data taken out. Last, it writes the map of each real system the Examples page links to, docs/public/examples/<name>.html, from
+# the model in docs/examples/<name>/, which it leaves as the agent wrote it.
 # Run it from anywhere, with the wiremap on the PATH built from this checkout, after changing the model or the viewer.
 #
 #   scripts/docs-demo.sh
@@ -42,3 +43,9 @@ if [ "$(grep -c '^const EMBEDDED = ' docs/public/demo/bookshop.html)" != 1 ]; th
 fi
 mkdir -p docs/public/view
 sed 's|^const EMBEDDED = .*;$|const EMBEDDED = /*__DATA__*/null;|' docs/public/demo/bookshop.html > docs/public/view/index.html
+
+mkdir -p docs/public/examples
+for dir in docs/examples/*/; do
+  name=$(basename "$dir")
+  wiremap view --root "docs/examples/$name" --out "docs/public/examples/$name.html" --no-open
+done

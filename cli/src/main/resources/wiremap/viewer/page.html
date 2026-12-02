@@ -248,6 +248,7 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 .edge.planned { opacity: .7; }
 .pipe .line, .legend .lgflow { stroke-dasharray: 8 4; animation: flow 1.1s linear infinite; } /* the moving dashes are what marks a channel edge */
 .pipe.planned .line { stroke-dasharray: 1.5 2.5; }
+.pipe.both .line { animation: none; } /* a publish and a consume on one line: messages travel both ways */
 @keyframes flow { to { stroke-dashoffset: -12; } }
 
 .group .gbox { fill: color-mix(in srgb, var(--gc) 7%, transparent); stroke: color-mix(in srgb, var(--gc) 30%, transparent); stroke-width: 1; transition: fill .3s, stroke .3s; }
@@ -554,9 +555,11 @@ function build() {
     const t = el("text", { class: "gname", x: r.name[0], y: r.name[1] }, g); t.textContent = gr.id;
     R.groups.set(gr.id, g);
   }
+  const twins = [];
   for (const e of [...D.edges, ...bundleEdges]) {
     const geo = e[K];
     if (!geo) continue;
+    if (geo.with && EM.has(geo.with) && EM.get(geo.with)[K]) { twins.push(e); continue; }
     const pipe = isPipe(e), tk = drawnNode(e.tgt).kind;
     const broken = e.breaks.length > 0;
     const g = el("g", { class: `edge k-${e.kind}${pipe ? " pipe" : ""}${e.planned ? " planned" : ""}${live(e) ? "" : " was"}${broken ? " broken" : ""}`, "data-id": e.id }, pipe ? gP : gE);
@@ -565,17 +568,25 @@ function build() {
     const line = el("path", { class: "line", d: geo.d }, g);
     const head = el("path", { class: "head", d: geo.head }, g);
     el("path", { class: "hit", d: geo.d }, g);
-    let mark = null;
-    if (broken) {
-      const p = line.getPointAtLength(line.getTotalLength() / 2);
-      mark = el("g", { class: "warnmark", transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})` }, g);
-      mark.innerHTML = WARN;
-    }
-    const tip = el("title", {}, g); tip.textContent = `${shown(N.get(e.src))} ${verbOut(e)} ${shown(drawnNode(e.tgt))}${e.via ? ` via ${e.via}` : ""}${e.breaks.map(r => `\nbreaks ${r}`).join("")}`;
+    const mark = broken ? warnMark(line, g) : null;
+    const tip = el("title", {}, g); tip.textContent = edgeTip(e);
     g.addEventListener("mouseleave", () => view.hoverEdge && view.hoverEdge(null));
     g.addEventListener("click", ev => { ev.stopPropagation(); if (EMBED) openFull(N.get(pipe ? e.tgt : e.src)); else if (view.clickEdge) view.clickEdge(e); });
-    R.edges.set(e.id, { g, line, head, mark, len: 0 });
+    R.edges.set(e.id, { g, line, heads: [head], mark, len: 0, tip });
     for (const m of e.members || []) R.edges.set(m, R.edges.get(e.id));
+  }
+  // A node that publishes to a channel and consumes from it has one line between them, drawn for one of the two edges with a head at each
+  // end, whose moving dashes stand still since messages travel both ways. The other edge adds its head, its title and any rule it breaks
+  // to that line, which stands for it wherever the page lights, selects or plays an edge.
+  for (const e of twins) {
+    const r = R.edges.get(e[K].with);
+    const head = el("path", { class: "head", d: e[K].head });
+    r.g.insertBefore(head, r.g.querySelector(".hit"));
+    r.heads.push(head);
+    r.g.classList.add("both");
+    r.tip.textContent += `\n${edgeTip(e)}`;
+    if (e.breaks.length) { r.g.classList.add("broken"); if (!r.mark) r.mark = warnMark(r.line, r.g); }
+    R.edges.set(e.id, r);
   }
   for (const n of [...D.nodes, ...P.values()]) {
     const p = n[K];
@@ -595,6 +606,15 @@ function build() {
   svg.onclick = () => view.clickEmpty && view.clickEmpty();
   sizePlates();
 }
+
+// The warning sign at the middle of an edge's line that breaks a rule.
+function warnMark(line, g) {
+  const p = line.getPointAtLength(line.getTotalLength() / 2);
+  const mark = el("g", { class: "warnmark", transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})` }, g);
+  mark.innerHTML = WARN;
+  return mark;
+}
+const edgeTip = e => `${shown(N.get(e.src))} ${verbOut(e)} ${shown(drawnNode(e.tgt))}${e.via ? ` via ${e.via}` : ""}${e.breaks.map(r => `\nbreaks ${r}`).join("")}`;
 
 function sizePlates() {
   svg.querySelectorAll(".node rect.plate").forEach(p => {
@@ -973,7 +993,7 @@ views.change = {
       r.g.style.pointerEvents = draw > 0 ? "" : "none"; // an edge not drawn yet can't be clicked
       for (const p of [r.line, r.g.querySelector(".glow")]) { p.style.strokeDasharray = draw < 1 ? `${L} ${L}` : ""; p.style.strokeDashoffset = draw < 1 ? `${L * (1 - draw)}` : ""; }
       r.line.style.animation = draw < 1 ? "none" : "";
-      r.head.style.opacity = draw >= .98 ? 1 : 0;
+      for (const h of r.heads) h.style.opacity = draw >= .98 ? 1 : 0;
       if (r.mark) r.mark.style.opacity = draw >= .98 ? 1 : 0;
     }
     for (const e of this.edges.del) { const r = R.edges.get(e.id); r.g.style.opacity = fade; r.g.style.pointerEvents = fade > 0 ? "" : "none"; }
@@ -986,7 +1006,7 @@ views.change = {
   clickEdge(e) { if (live(e)) this.clickNode(N.get(isPipe(e) ? e.tgt : e.src)); },
   leave() {
     cancelAnimationFrame(this.raf); clearTimeout(this.timer); svg.classList.remove("before");
-    for (const r of R.edges.values()) { r.g.style.opacity = ""; r.g.style.pointerEvents = ""; r.head.style.opacity = ""; if (r.mark) r.mark.style.opacity = ""; r.g.querySelectorAll("path").forEach(p => { p.style.strokeDasharray = ""; p.style.strokeDashoffset = ""; p.style.animation = ""; }); }
+    for (const r of R.edges.values()) { r.g.style.opacity = ""; r.g.style.pointerEvents = ""; r.heads.forEach(h => { h.style.opacity = ""; }); if (r.mark) r.mark.style.opacity = ""; r.g.querySelectorAll("path").forEach(p => { p.style.strokeDasharray = ""; p.style.strokeDashoffset = ""; p.style.animation = ""; }); }
     for (const r of R.nodes.values()) { r.g.style.opacity = ""; r.g.style.pointerEvents = ""; r.body.removeAttribute("transform"); }
     R.groups.forEach(g => { g.style.opacity = ""; });
     clearMarks("added", "removed", "changed", "untouched", "hot");

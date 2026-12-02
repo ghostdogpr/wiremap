@@ -23,9 +23,18 @@ final case class PlacedNode(id: NodeId, kind: NodeKind, center: Point, shape: Sh
 
 /**
   * The route of an edge, drawn the way its messages travel: a consume from its channel to its consumer, any other edge from its source to
-  * its target. `head` is the arrowhead's triangle, its tip first, at the end of the path.
+  * its target. `head` is the arrowhead's triangle, its tip first, at the end of the path. A consume of a channel its consumer also
+  * publishes to runs on the line of that publish, or the publish on the consume's, and `line` names the edge whose line it is: the page
+  * draws that line once, with a head at each end.
   */
-final case class Route(source: NodeId, kind: EdgeKind, target: NodeId, path: List[Segment], head: List[Point]) {
+final case class Route(
+  source: NodeId,
+  kind: EdgeKind,
+  target: NodeId,
+  path: List[Segment],
+  head: List[Point],
+  line: Option[(NodeId, EdgeKind, NodeId)] = None
+) {
 
   def from: NodeId = if (kind == EdgeKind.Consume) target else source
 
@@ -61,6 +70,9 @@ object Layout {
 
   def compute(model: Model, mode: Mode, apart: (NodeId, EdgeKind, NodeId) => Int = (_, _, _) => 0): Layout =
     Builder(Graph(model), mode, apart).layout
+
+  // How long the straight run is that a path ends with before its arrowhead, so that the line meets the middle of the head's base.
+  private[viewer] val HeadRun: Double = 14.0
 
   // The arrowhead at the end of a path: 10.5 long and 10.2 wide, pointing the way the path ends.
   private[viewer] def arrowhead(path: List[Segment]): List[Point] = path.lastOption.fold(Nil) { last =>
@@ -165,6 +177,16 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
 
   private val looped: Set[Int] = g.loops.map(_.source).toSet
 
+  // A node that publishes to a channel and consumes from it has one line between them for both edges, unless they are in different sets
+  // or only one is planned, which the page draws differently: the publish and the consume of each pair, by index.
+  private val pairs: IndexedSeq[(Int, Int)] = g.links.indices.flatMap { i =>
+    val l = g.links(i)
+    Option
+      .when(l.kind == EdgeKind.Publish)(g.links.indexWhere(c => c.kind == EdgeKind.Consume && c.source == l.source && c.target == l.target))
+      .filter(j => j >= 0 && sets(j) == sets(i) && g.links.lift(j).exists(_.edge.planned == l.edge.planned))
+      .map(i -> _)
+  }
+
   // A node is sized for the text the page shows: its name, or its id when it has none, and the tech under it, if it has one.
   private val shapes: IndexedSeq[Shape] =
     g.nodes.zipWithIndex.map((n, v) => Shapes.of(n.kind, n.name.getOrElse(n.id.value), mode, caption = n.tech, loop = looped(v)))
@@ -174,6 +196,12 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
   private val dummyMargin                 = if (wide) 10.0 else 6.0
   // How far apart the lines of edges sharing a lane run.
   private val bundleGap                   = if (wide) 10.0 else 8.0
+  // How far apart the points of edges on a side of a node are: an arrowhead is 10.2 wide, and 11.7 with a read's outline.
+  private val headGap                     = 13.0
+  private val lineGap                     = 10.0
+  // How close a line may come to a head, or to another line, on a crowded side.
+  private val headLineGap                 = 7.0
+  private val lineLineGap                 = 5.0
   private val nameMargin                  = if (wide) 8.0 else 4.0
   private val regionGap                   = if (wide) 28.0 else 12.0
   // Space inside a region, across layers and along them.
@@ -493,6 +521,24 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
   private val steps: IndexedSeq[Step] =
     forward.map(s => if (baseLayers(s.lower) <= baseLayers(s.upper)) s else Step(s.link, s.upper, s.lower, !s.reversed))
 
+  // Of each pair, the edge that travels the way of its step is drawn, and the other, which travels against it, runs on its line: the
+  // edge each of those runs on, by index. Both run between the same two nodes, the other way, so exactly one is reversed.
+  private val twins: Map[Int, Int] = pairs.map((p, c) => if (steps(p).reversed) p -> c else c -> p).toMap
+
+  // The links that leave no line of their own: those beside their host, and those on the line of their pair.
+  private def lineless(link: Int): Boolean = side(link) || twins.contains(link)
+
+  // The other edge of each pair the drawn one carries, by index.
+  private val carried: Map[Int, Int] = twins.map(_.swap)
+
+  // How a link meets node `v`, one of its ends, for sharing a point and a line there: whether it leaves `v`, its kind and its set. A
+  // drawn edge of a pair meets the node it leaves as its other edge does, which ends there with its head: at a channel as a publish that
+  // reaches it, at its node as a consume that reaches that.
+  private def meets(link: Int, v: Int): (Boolean, Int, Int) = {
+    val l = carried.get(link).filter(_ => g.links(link).from == v).flatMap(g.links.lift).getOrElse(g.links(link))
+    (l.from == v, l.kind.ordinal, sets(link))
+  }
+
   private lazy val topological: IndexedSeq[Int] = {
     val degree = Array.tabulate(n)(v => above(v).size)
     val ready  = mutable.SortedSet.from((0 until n).filter(degree(_) == 0))
@@ -619,7 +665,7 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
     }
     // Slotted edges that share an end share a lane, one per node rather than one per edge, keyed by the end with more of them. Each edge
     // still runs on a line of its own in the lane: `attempt` sizes the slots once it knows the order of the lines.
-    val slots                         = steps.filter(s => slotted(s.link) && !side(s.link))
+    val slots                         = steps.filter(s => slotted(s.link) && !lineless(s.link))
     val byLower                       = slots.groupBy(_.lower).view.mapValues(_.size).toMap
     val byUpper                       = slots.groupBy(_.upper).view.mapValues(_.size).toMap
     def lane(s: Step): (Int, Boolean) =
@@ -628,7 +674,7 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
     val lanes                         = slots.groupBy(lane)
     val shared                        = mutable.Map.empty[((Int, Boolean), Int), Int]
     val chains                        = steps.map { s =>
-      if (side(s.link)) IndexedSeq.empty
+      if (lineless(s.link)) IndexedSeq.empty
       else {
         val dummies =
           if (!slotted(s.link)) IndexedSeq.empty
@@ -1039,9 +1085,9 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
     val lineOff  = first.bundles.flatMap { case ((_, upper), steps) =>
       val members = steps.map(t => (t.link, if (upper) t.lower else t.upper))
       // Edges of the lane that travel the same way from the node they share, with the same kind, are one line, such as a hub's calls or
-      // every publish into a channel; others, such as a call back to the hub, a write beside its calls or an edge of another set, run on
-      // lines of their own.
-      val lines   = members.groupBy((m, far) => (g.links(m).from != far, g.links(m).kind.ordinal, sets(m))).toList.map { (key, ms) =>
+      // every publish into a channel, with the line of a publish and a consume that ends there with a publish's head; others, such as a
+      // call back to the hub, a write beside its calls or an edge of another set, run on lines of their own.
+      val lines   = members.groupBy((m, far) => meets(m, g.links(m).source + g.links(m).target - far)).toList.map { (key, ms) =>
         (ms.map((_, far) => loose.at(first.vertex(far))).sum / ms.size, key, ms.map(_._1))
       }
       val order   = lines.sortBy((at, key, _) => (at, key))
@@ -1088,7 +1134,7 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
     val count                                       = arr.layers.size
     // Each edge runs straight for a few units after leaving its node and before reaching it, so that a curve that travels far across
     // still clears the labels next to its ends.
-    val stub                                        = if (wide) 2.0 else 6.0
+    val stub                                        = Layout.HeadRun
     // A region's padding along the layers lies inside the bands of its first and last layers, so that the gaps hold nothing but curves.
     val inBefore                                    = (0 until count).map(l => arr.elements.filter(_.layer == l).map(-_.along.lo).maxOption.getOrElse(0.0).max(0))
     val inAfter                                     = (0 until count).map(l => arr.elements.filter(_.layer == l).map(_.along.hi).maxOption.getOrElse(0.0).max(0))
@@ -1134,48 +1180,142 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
       Region(g.areas(a).id, box, name, g.areas(a).nodes.map(g.nodes(_).id), g.areas(a).parent.map(g.areas(_).id))
     }
 
-    def acrossFor(link: Int, e: Int): Double    =
+    def along(p: Point): Double                                               = if (wide) p.x else p.y
+    def acrossOf(p: Point): Double                                            = if (wide) p.y else p.x
+    def acrossFor(link: Int, e: Int): Double                                  =
       across(e) + (if (isDummy(arr.elements(e).item)) lineOff.getOrElse(link, 0.0) else 0.0)
     // Each group of edges has a point of its own on the side of a node where they leave or arrive, spread along that side in the order of
     // where they go next, so that edges that part, such as two calls between the same nodes in opposite directions, start and end apart.
-    def reach(v: Int, leaving: Boolean): Double = (g.nodes(v).kind, wide) match {
-      case (NodeKind.Channel, _)  => 4.0
-      case (NodeKind.Store, true) => 14.0
-      case (_, true)              => 12.0
-      case (_, false)             =>
-        if (leaving) shapes(v).labels.headOption.fold(10.0)(l => (l.width / 2 - 4).min(12).max(4)) else (shapes(v).glyph.width / 2 - 6).max(4)
-    }
-    val (startOff, endOff)                      = {
+    // Two points are an arrowhead's width, with the outline of a read's, and a little more apart when either has one, and otherwise as far
+    // as parallel lines. On a side too short for that, a line comes closer to its neighbours first, down to clearing a head beside it, and
+    // then every point comes closer alike. The edges in `straight` are drawn straight to their other end rather than through their slots.
+    def offsets(straight: Set[Int]): (IndexedSeq[Double], IndexedSeq[Double]) = {
       val starts   = new Array[Double](g.links.size)
       val ends     = new Array[Double](g.links.size)
-      val attached = steps.filterNot(s => side(s.link)).flatMap { s =>
-        val chain = arr.chains(s.link)
+      // Where an edge is from each end once it has crossed the gap next to that end: at its slot in the next layer, or on its way to its
+      // other end, where that node is drawn, beside its host if it is a sink beside one. A curve to a node layers away has turned only a
+      // little by then.
+      val attached = steps.filterNot(s => lineless(s.link)).flatMap { s =>
+        val chain                                               = if (straight(s.link)) chain2(s) else arr.chains(s.link)
+        val (a, b)                                              = (arr.elements(arr.vertex(s.lower)).layer, arr.elements(arr.vertex(s.upper)).layer)
+        def next(e: Int, v: Int, far: Int, gap: Double): Double =
+          if (e != arr.vertex(far)) acrossFor(s.link, e)
+          else {
+            val (from, to) = (acrossOf(nodes(v).center), acrossOf(nodes(far).center))
+            from + (to - from) * turned(gap / (center(b) - center(a)).max(1e-9))
+          }
         List(
-          ((s.lower, true), (chain.lift(1).fold(0.0)(acrossFor(s.link, _)), s.link)),
-          ((s.upper, false), (chain.lift(chain.size - 2).fold(0.0)(acrossFor(s.link, _)), s.link))
+          ((s.lower, true), (chain.lift(1).fold(0.0)(next(_, s.lower, s.upper, bandStart(a + 1) - center(a))), s.link)),
+          ((s.upper, false), (chain.lift(chain.size - 2).fold(0.0)(next(_, s.upper, s.lower, center(b) - bandEnd(b - 1))), s.link))
         )
       }
-      // Edges of one kind and set travelling the same way from the node share their point, as they share a line.
+      // Edges of one kind and set travelling the same way from the node share their point, as they share a line. Those that travel to
+      // the node end there with their arrowhead, as does a pair's line where its other edge ends.
       attached.groupBy(_._1).foreach { case ((v, leaving), es) =>
-        val ports = es.map(_._2).groupBy((_, l) => (g.links(l).from == v, g.links(l).kind.ordinal, sets(l))).toList.map { (key, ls) =>
-          (ls.map(_._1).sum / ls.size, key, ls.map(_._2))
+        // With more than one point on the side, a point's edges part where another point's edges come between them, in the order of where
+        // they go, so that the points are in that order and no two edges cross beside the node; or, on a side without room for that many
+        // points, into those that go before the node and those that go after it; or not at all on a side without room for those.
+        type Spot = (Double, ((Boolean, Int, Int), Int), List[Int])
+        val shared                                                    = es.map(_._2).groupBy((_, l) => meets(l, v))
+        val middle                                                    = acrossOf(nodes(v).center)
+        val room                                                      = 2 * Shapes.reach(g.nodes(v).kind, shapes(v), mode, leaving)
+        def way(at: Double): Int                                      = if (at < middle - 0.5) -1 else if (at > middle + 0.5) 1 else 0
+        def mean(ms: Seq[(Double, Int)]): Double                      = ms.map(_._1).sum / ms.size
+        // Points level with each other, such as those of two calls each way between the same nodes, go in the order of their edges, the
+        // same at both ends, so that their lines run side by side.
+        def sorted(points: List[Spot]): List[Spot]                    = points.sortBy((at, key, ls) => (at, ls.min, key))
+        def parted(split: Boolean): List[Spot]                        = sorted(shared.toList.flatMap { (key, ms) =>
+          ms.groupBy((at, _) => if (split) way(at) else 0).toList.map((w, ls) => (mean(ls), (key, w), ls.map(_._2).toList))
+        })
+        val runs: List[Spot]                                          = {
+          val all = es.map(_._2).map((at, l) => (at, l, meets(l, v))).sortBy((at, l, key) => (at, key, l))
+          val cut = all.foldLeft(List.empty[List[(Double, Int, (Boolean, Int, Int))]]) {
+            case (run :: rest, e) if run.headOption.exists(_._3 == e._3) => (e :: run) :: rest
+            case (done, e)                                               => List(e) :: done
+          }
+          sorted(cut.reverse.zipWithIndex.map((run, k) => (run.map(_._1).sum / run.size, (run.head._3, k), run.map(_._2).reverse)))
         }
-        val order = ports.sortBy((at, key, _) => (at, key))
-        val gap   = if (order.size > 1) (2 * reach(v, leaving) / (order.size - 1)).min(10.0) else 0.0
-        order.zipWithIndex.foreach { case ((_, _, ls), k) =>
-          val o = (k - (order.size - 1) / 2.0) * gap
+        // The gaps between neighbouring points, as wanted and at least, by whether each point's edges end there with their head.
+        def spacing(points: List[Spot]): (List[Double], List[Double]) = {
+          val headed = points.map((_, key, _) => !key._1._1)
+          val pairs  = headed.zip(headed.drop(1))
+          (
+            pairs.map((a, b) => if (a || b) headGap else lineGap),
+            pairs.map((a, b) => if (a && b) headGap else if (a || b) headLineGap else lineLineGap)
+          )
+        }
+        val whole                                                     = parted(false)
+        val limit                                                     = room.max(spacing(whole)._2.sum)
+        val order                                                     =
+          if (shared.size < 2) whole else List(runs, parted(true)).find(spacing(_)._2.sum <= limit).getOrElse(whole)
+        val (wanted, least)                                           = spacing(order)
+        val gaps                                                      =
+          if (wanted.sum <= room) wanted
+          else if (least.sum <= room) {
+            val t = (room - least.sum) / (wanted.sum - least.sum).max(1e-9)
+            wanted.zip(least).map((w, l) => l + (w - l) * t)
+          } else least.map(_ * room / least.sum)
+        val at                                                        = gaps.scanLeft(0.0)(_ + _)
+        order.zip(at).foreach { case ((_, _, ls), a) =>
+          val o = a - gaps.sum / 2
           ls.foreach(l => if (leaving) starts(l) = o else ends(l) = o)
         }
       }
       (starts.toIndexedSeq, ends.toIndexedSeq)
     }
-    def along(p: Point): Double                 = if (wide) p.x else p.y
-    def acrossOf(p: Point): Double              = if (wide) p.y else p.x
+    def chain2(s: Step): IndexedSeq[Int]                                      = IndexedSeq(arr.vertex(s.lower), arr.vertex(s.upper))
+    // How far across a direct curve has turned, as a share of its turn, once it has run this share of its way along the flow: its control
+    // points are half way along at either end, so it runs 1.5t - 1.5t² + t³ along and 3t² - 2t³ across at t.
+    def turned(share: Double): Double                                         = {
+      val goal = share.max(0).min(1)
+      val t    = (0 until 40)
+        .foldLeft((0.0, 1.0)) { case ((lo, hi), _) =>
+          val mid = (lo + hi) / 2
+          if (1.5 * mid - 1.5 * mid * mid + mid * mid * mid < goal) (mid, hi) else (lo, mid)
+        }
+        ._1
+      3 * t * t - 2 * t * t * t
+    }
+
+    // Where an edge starts and ends, and the direct curve between them.
+    def ends(s: Step, startOff: IndexedSeq[Double], endOff: IndexedSeq[Double]): (Point, Point) = (
+      nodes(s.lower).center + Shapes.port(g.nodes(s.lower).kind, shapes(s.lower), mode, leaving = true, startOff(s.link)),
+      nodes(s.upper).center + Shapes.port(g.nodes(s.upper).kind, shapes(s.upper), mode, leaving = false, endOff(s.link))
+    )
+    // Each edge leaves its node and reaches the other in a straight run along the flow, longer than an arrowhead, so that a line meets the
+    // middle of its head's base wherever the head is: at the end the edge travels to, at the start of one drawn against its step, and at
+    // both ends of a pair's line. Lines side by side then turn together.
+    val run                                                                                     = Layout.HeadRun
+    def curveOf(start: Point, finish: Point): List[Segment]                                     = {
+      val from = point(along(start) + run, acrossOf(start))
+      val to   = point(along(finish) - run, acrossOf(finish))
+      val half = (along(to) - along(from)) / 2
+      List(
+        Segment.Line(start, from),
+        Segment.Curve(from, point(along(from) + half, acrossOf(from)), point(along(to) - half, acrossOf(to)), to),
+        Segment.Line(to, finish)
+      )
+    }
+    // Narrow: a slotted edge whose direct curve turns out clear once everything is placed is drawn direct after all, so that it does not
+    // bend around its slots: its points are then placed again for where it goes, and it stays direct if it is still clear.
+    def clearOf(s: Step, startOff: IndexedSeq[Double], endOff: IndexedSeq[Double]): Boolean     = !wide && !lineless(s.link) &&
+      arr.chains(s.link).size > 2 && {
+        val (start, finish) = ends(s, startOff, endOff)
+        val curve           = curveOf(start, finish)
+        clear(if (s.reversed) curve.reverse.map(_.reverse) else curve, g.links(s.link), nodes, regions)
+      }
+    val (startOff, endOff)                                                                      = {
+      val first   = offsets(Set.empty)
+      val skipped = steps.filter(clearOf(_, first._1, first._2)).map(_.link).toSet
+      if (skipped.isEmpty) first else offsets(skipped)
+    }
 
     val conflicts = mutable.Set.empty[Int]
     val routes    = steps.map { s =>
       val link = g.links(s.link)
-      if (side(s.link)) {
+      // Laid on the drawn edge's line below.
+      if (twins.contains(s.link)) Route(g.nodes(link.source).id, link.kind, g.nodes(link.target).id, Nil, Nil)
+      else if (side(s.link)) {
         // Narrow only: straight across, at the height of the glyphs, from the host to the sink beside it.
         val (left, right) = if (host(link.target).contains(link.source)) (link.source, link.target) else (link.target, link.source)
         val a             = nodes(left).center + Point(shapes(left).glyph.right + 2, 0)
@@ -1183,33 +1323,27 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
         val path          = if (link.from == left) List(Segment.Line(a, b)) else List(Segment.Line(b, a))
         Route(g.nodes(link.source).id, link.kind, g.nodes(link.target).id, path, Layout.arrowhead(path))
       } else {
-        val direct   = !slotted(s.link) && arr.chains(s.link).size == 2 &&
+        val direct          = !slotted(s.link) && arr.chains(s.link).size == 2 &&
           arr.elements(arr.vertex(s.upper)).layer - arr.elements(arr.vertex(s.lower)).layer > 1
-        val chain    = arr.chains(s.link)
-        val first    = nodes(s.lower)
-        val last     = nodes(s.upper)
-        val exit     = first.center + shapes(s.lower).out
-        val entry    = last.center + shapes(s.upper).in
-        val start    = point(along(exit), acrossOf(exit) + startOff(s.link))
-        val finish   = point(along(entry), acrossOf(entry) + endOff(s.link))
-        val half     = (along(finish) - along(start)) / 2
-        val curve    = List(Segment.Curve(start, point(along(start) + half, acrossOf(start)), point(along(finish) - half, acrossOf(finish)), finish))
-        val straight = if (s.reversed) curve.reverse.map(_.reverse) else curve
-        // Narrow: a slotted edge whose direct curve turns out clear once everything is placed is drawn direct after all, so that it does
-        // not bend around its slots.
-        val skip     = !wide && !direct && chain.size > 2 && clear(straight, link, nodes, regions)
-        val segments = mutable.ArrayBuffer.empty[Segment]
+        val chain           = arr.chains(s.link)
+        val (start, finish) = ends(s, startOff, endOff)
+        val curve           = curveOf(start, finish)
+        val skip            = !direct && clearOf(s, startOff, endOff)
+        val segments        = mutable.ArrayBuffer.empty[Segment]
         if (direct || skip) segments ++= curve
         else {
           def line(a: Point, b: Point): Unit = if (along(b) > along(a)) segments += Segment.Line(a, b)
           var at                             = start
           val startL                         = arr.elements(arr.vertex(s.lower)).layer
-          line(at, point(bandEnd(startL), acrossOf(at)))
-          at = point(bandEnd(startL), acrossOf(at))
+          // The straight runs at the ends reach past their bands into the gaps when the bands are too short for them.
+          val leave                          = point(bandEnd(startL).max(along(start) + run), acrossOf(at))
+          line(at, leave)
+          at = leave
           chain.drop(1).zipWithIndex.foreach { (e, i) =>
             val el     = arr.elements(e)
             val isLast = e == arr.vertex(s.upper)
-            val q      = point(bandStart(el.layer), if (isLast) acrossOf(finish) else acrossFor(s.link, e))
+            val q      =
+              if (isLast) point(bandStart(el.layer).min(along(finish) - run), acrossOf(finish)) else point(bandStart(el.layer), acrossFor(s.link, e))
             val d      = (along(q) - along(at)) / 2
             // Leaving its node and reaching it, the curve turns a little sooner or later by the offset of its point on the node, the outer
             // of parallel curves later, so that they stay apart through the turn and, if they cross, cross at a point rather than along it.
@@ -1229,7 +1363,7 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
         }
         // Pieces that run straight along the flow at one height merge into one line, so that an edge through aligned slots is a bend, a
         // straight run and a bend.
-        val merged   = segments.toList.foldRight(List.empty[Segment]) { (piece, rest) =>
+        val merged          = segments.toList.foldRight(List.empty[Segment]) { (piece, rest) =>
           def flat(p: Segment): Boolean = (acrossOf(p.start) - acrossOf(p.end)).abs < 0.01
           rest match {
             case next :: tail if flat(piece) && flat(next) && (acrossOf(piece.end) - acrossOf(next.start)).abs < 0.01 =>
@@ -1237,9 +1371,17 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
             case _                                                                                                    => piece :: rest
           }
         }
-        val path     = if (s.reversed) merged.reverse.map(_.reverse) else merged
+        val path            = if (s.reversed) merged.reverse.map(_.reverse) else merged
         if (direct && !clear(path, link, nodes, regions)) conflicts += s.link
         Route(g.nodes(link.source).id, link.kind, g.nodes(link.target).id, path, Layout.arrowhead(path))
+      }
+    }
+
+    // The other edge of a pair runs on the drawn one's line, the other way.
+    val paired = routes.indices.map { i =>
+      twins.get(i).flatMap(routes.lift).fold(routes(i)) { drawn =>
+        val path = drawn.path.reverse.map(_.reverse)
+        routes(i).copy(path = path, head = Layout.arrowhead(path), line = Some((drawn.source, drawn.kind, drawn.target)))
       }
     }
 
@@ -1248,7 +1390,7 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
       Route(g.nodes(link.source).id, link.kind, g.nodes(link.target).id, path, Layout.arrowhead(path))
     }
 
-    Placed(nodes.toList, (routes ++ loops).toList, regions.toList, conflicts.toSet)
+    Placed(nodes.toList, (paired ++ loops).toList, regions.toList, conflicts.toSet)
   }
 
   // Whether a direct curve keeps off every label (but next to its own ends), every other node's glyph and loop and every group name, with a
