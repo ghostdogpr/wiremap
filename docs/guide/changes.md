@@ -6,6 +6,8 @@ Add the line your agent proposed after the first model to your `AGENTS.md` (or `
 
 > A change to the architecture (a service, job, store, channel or external system, a call or connection between them, the data they exchange) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`.
 
+Updates follow your [conventions](first-model.md#customize-the-extraction) too, and propose new ones when a change needs new choices.
+
 ## See what a change does
 
 Ask your agent:

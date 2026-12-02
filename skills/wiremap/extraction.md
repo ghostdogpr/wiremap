@@ -1,12 +1,12 @@
 # Extraction rules
 
-These rules choose between the models that `wiremap check` would accept. The syntax is in [format.md](format.md), and the commands in [cli.md](cli.md).
+These rules choose between the models that `wiremap check` would accept. The syntax is in [format.md](format.md), and the commands in [cli.md](cli.md). A repository's `wiremap/conventions.md` wins over them where it differs, and a choice that neither settles is a judgment call (Conventions in [SKILL.md](SKILL.md)).
 
 ## Topology
 
 The model describes the product as one deployment, its **topology**: the deployment files that make it up, in order, later files overriding and extending earlier ones (like `docker compose -f a.yaml -f b.yaml`), and the env and config files they read.
 
-- When the user names the topology, use it. Otherwise use the deployment that runs the most of the product: not a test, debug or local-development variant. When the repository's own Makefile, scripts or docs combine files in several ways, take the combination that runs the most product workloads (counted after What to leave out), even when another one is the default.
+- When the user names the topology, use it. Otherwise use the deployment that the repository's README, or its main docs, documents first as the way to run the product, with the files it combines: not a test, debug or local-development variant. An optional overlay, component or tutorial that edits the manifests is part of it only when the README presents it as the way to run the product. When the docs don't settle it, take, among the deployments and combinations of files that the repository's own Makefile, scripts or docs offer, the one that runs the most product workloads (counted after What to leave out).
 - Only workloads in the topology become nodes of the repository. A target that only a deployment file outside the topology declares belongs to another topology: make no node and no edge for it, and note it as a judgment call. A neighbour in the same monorepo is the exception: see Monorepos.
 - With no deployment file at all, each program the repository builds to run on its own (a `main` entry point, an executable project) is a workload, and its id is the program's name.
 
@@ -35,7 +35,7 @@ Fixed rules:
 
 - **One node per workload**: a compose service, a Kubernetes Deployment, StatefulSet, DaemonSet or Job, a Terraform compute or managed-service resource, a serverless function, and each standalone scheduled task (a `job`). Replicas, sidecars of the same workload and init containers are part of it.
 - **Databases.** Each database the code names when it connects (the database in a connection string, a DSN, an ORM config) is one store. The server that hosts it is not a node. Schemas and tables are part of their database. A cache or key-value server is one store, unless code selects named databases on it. An embedded in-memory database that production code connects to (H2's `jdbc:h2:mem:`, SQLite's `:memory:`) is a store like any other database.
-- **A message broker is not a node.** Each topic, queue or exchange on it is a channel, except an internal one (below). When publishers send to an exchange and each consumer reads from its own queue bound to it, the channel is the exchange the publishers name: the queues are not channels.
+- **A message broker is not a node.** Each topic, queue or exchange on it is a channel, except an internal one (below). When publishers send to an exchange and each consumer reads from its own queue bound to it, the channel is the exchange the publishers name: the queues are not channels. A Redis list that workloads use as a queue between them (one pushes with `LPUSH`, another pops with `BRPOP`) is a channel too, its id the list's key.
 - **Internal queues.** A queue or topic that only one workload both publishes to and consumes from is internal to it: no channel. This covers job queues whose producer and worker are the same workload (BullMQ, Sidekiq, Celery and the like) and pub/sub a workload uses to sync its own replicas (a socket.io adapter). The broker it runs on is then a store of that workload, its id by the store rules (the compose service), with one `write` edge carrying the data of those messages. A queue or topic that another workload, a neighbour or an outside node publishes to or consumes from stays a channel.
 - **A shared volume is a store** when two or more nodes mount the same named volume or host directory and at least one of them writes to it at runtime. A mount that one node uses alone, or that every node only reads (configuration), is part of the node.
 - **Stand-ins.** A third-party image in the topology that stands in for an outside system the product only uses as a client (a fake SMTP server such as MailDev, a cloud or S3 emulator, a payment mock) is an `external`, not a `service`, and is kept, not left out as a test.
@@ -60,7 +60,7 @@ Feature-flag services and their evaluations, authentication, configuration servi
 
 ## Ids
 
-- **A workload**: the name it is declared under. Compose: the service key, not `container_name` or `hostname`. Kubernetes: the workload's `metadata.name`. Terraform: the resource's `name` argument when it is a literal, else its label. Helm: the rendered name when the chart writes it literally, else the chart name.
+- **A workload**: the name it is declared under. Compose: the service key, not `container_name` or `hostname`. Kubernetes: the workload's `metadata.name`. Terraform: the resource's `name` argument when it is a literal, else its label. Helm: the rendered name when the chart writes it literally, else the chart name; when the chart name would give several workloads one id, each takes the name its template renders from the chart's literal values (`values.yaml`).
 - **A store**: the database name exactly as configured, case kept (`WorkshopManagementEventStore`). When it has none (Redis, a cache, a key-value store), the name the repository gives that connection: the compose or Kubernetes service when there is one, otherwise the config section or client the code wires it through. Never a host or an address, which change per environment.
 - **A shared volume**: the named volume's name, or for a host directory its path relative to the repository root.
 - **A channel**: the topic, queue or exchange name exactly as configured, case kept.
@@ -92,9 +92,9 @@ Its tech anchor is one line, from the first of these that exists:
 
 Spellings:
 
-- Languages: `csharp`, `go`, `java`, `kotlin`, `scala`, `python`, `typescript`, `javascript`, `ruby`, `php`, `rust`, `cpp`, `c`, `elixir`, `swift`, `fsharp`, and `sql` for a scheduled query. TypeScript is `typescript` even when compiled to JavaScript.
+- Languages: `csharp`, `go`, `java`, `kotlin`, `scala`, `python`, `typescript`, `javascript`, `ruby`, `php`, `rust`, `cpp`, `c`, `elixir`, `swift`, `fsharp`, `bash` and `shell` for a script workload (`bash` when it runs under Bash, `shell` for `sh`), and `sql` for a scheduled query. TypeScript is `typescript` even when compiled to JavaScript.
 - Stores: `postgres` (not `postgresql`), `mysql`, `mariadb`, `sqlserver` (not `mssql`), `oracle`, `sqlite`, `mongodb`, `redis`, `valkey`, `memcached`, `cassandra`, `dynamodb`, `elasticsearch`, `opensearch`, `s3` (and S3-compatible: `minio`), `eventstoredb`.
-- Channels: `kafka`, `rabbitmq`, `nats`, `pubsub` (Google Pub/Sub), `sqs`, `sns`, `kinesis`, `eventhubs`, `servicebus`, and `redis` for Redis pub/sub or streams.
+- Channels: `kafka`, `rabbitmq`, `nats`, `pubsub` (Google Pub/Sub), `sqs`, `sns`, `kinesis`, `eventhubs`, `servicebus`, and `redis` for Redis pub/sub, streams or a list used as a queue.
 - A broker kept as a store for internal queues takes its store word when there is one (`valkey`, `redis`), else its channel word (`rabbitmq`).
 - A managed variant takes its engine's word: Aurora Postgres and Cloud SQL Postgres are `postgres`.
 
@@ -113,6 +113,7 @@ Fixed rules:
 - **One artifact, several workloads.** When two or more workloads run the same image or artifact with different commands (a web server and a job worker), each one's edges come from the code its own entry point reaches, not from everything in the artifact.
 - **Library and framework wiring counts**: a framework that reads a store, a listener annotation that consumes a topic, an infrastructure resource that pushes events to a service. Each makes an edge from the node whose code or configuration sets it up.
 - **Not edges**: `depends_on`, links, network membership, DNS, service discovery, health checks, readiness and liveness probes, build-time dependencies, image pulls, a store's own init scripts.
+- **Platform plumbing** makes no node and no edge: a call whose only purpose is obtaining the credentials, secrets, tokens or connection details a workload uses for its other calls, such as to a cloud metadata server, a secret manager, workload identity or a database connector's own API. The calls those credentials authenticate are edges as usual. A login or token exchange that the product's users go through is not plumbing (see Credentials in Data).
 - **Setup-only connections** make no store and no edge: a connection whose only purpose is creating, migrating or checking a database, such as connecting to SQL Server's `master` to run `CREATE DATABASE`.
 - **Placeholder addresses.** A host that is a single label (no dot), that no deployment file declares and no configuration sets, is a placeholder (fault injection, examples, deliberately unreachable targets): no node, no edge, and a judgment call. A loopback or unspecified host that a setting defaults to is not a placeholder: the setting counts as having no value (see Ids).
 - **Test and in-process adapters** reach nothing: a mailer that keeps messages in memory, a stub transport, an in-memory storage layer of the code's own (a map in a test adapter) make no edge. An embedded in-memory database that production code connects to is not one of them: it is a store (see Databases).
@@ -121,7 +122,9 @@ Fixed rules:
 
 ## Via
 
-A proxy, gateway, ingress, mesh or load balancer that only forwards requests is not a node: write `via <its workload id>` on each edge that goes through it, and point the edge at the final target its routes resolve to, even when the caller's configuration names the proxy's address. Forwarding includes routing, redirects, retries, timeouts, TLS, header rewriting, rate limits, and filters that only delay or fail requests for testing, all set in the proxy's configuration.
+A proxy, gateway, ingress or load balancer that only forwards requests is not a node: write `via <its workload id>` on each edge that goes through it, and point the edge at the final target its routes resolve to, even when the caller's configuration names the proxy's address. Forwarding includes routing, redirects, retries, timeouts, TLS, header rewriting, rate limits, and filters that only delay or fail requests for testing, all set in the proxy's configuration. When the via's id would clash with a node's id, the via takes the proxy's kind or class name instead (an ingress's class, such as `traefik`).
+
+A sidecar is never a via: a mesh sidecar or a database proxy sidecar (an Envoy or Istio sidecar, a Cloud SQL Auth Proxy sidecar) is part of its workload, and the edges through it go from that workload to their targets with no `via`. Only a proxy deployed as its own workload, an ingress, a gateway or a load balancer is a via.
 
 A proxy with logic of its own (it transforms, aggregates, authorizes or answers requests, in code or in scripts or plugins in its configuration) is a `service`: its callers `call` it and it `call`s its targets, anchored at its routes.
 
@@ -136,7 +139,7 @@ Data entries are broad topics, never fields.
 - **Wrapping messages.** A message that only wraps another entry's type, with nothing beside it but identifiers, carries that entry: `AddItemRequest { user_id, item }` carries `basket`. A message that adds descriptive or personal fields of its own is its own entry, named by the rule above: `SendReceiptRequest { email, order }` is `receipt`, and `pii` for its email.
 - **Acknowledgements.** A bare acknowledgement or an empty message carries nothing; every other message carries the entry it is about.
 - **Each edge lists what it moves** in both directions: request and response, message, stored rows. It lists it for every operation the node calls on that target (each RPC method, each route, each statement), not only the first one found.
-- **Credentials that only authenticate a call** (a bearer token or session cookie in a header, an API key) are not data of that call. The call that issues or exchanges them (a login, a token endpoint, an OAuth callback) carries them.
+- **Credentials that only authenticate a call** (a bearer token or session cookie in a header, an API key) are not data of that call. The call that issues or exchanges them for users (a login, a token endpoint, an OAuth callback) carries them. A workload's own fetch of its credentials or connection details is no edge at all (see Platform plumbing in Edges).
 - **Schema**: `schema <path>` points only to a file that exists to define the data. Code classes, ORM models and SQL strings in code are not schemas. Add `#<Name>` when exactly one top-level type or table in that file is named after the entity once the suffixes above are stripped until none is left, and only the suffixes: `InvoiceResult` and `InvoiceResponseDto` name `invoice`, `GetInvoiceRequest` names `get-invoice`. A plural table name counts as its singular: `#accounts` names `account`. With two or more, or none, write the file alone. One schema per entry, an IDL over DDL; with no such file, no schema.
 - **Sensitivity**: `secret` for credentials, tokens or keys, `payment` for card or bank details, `pii` for personal data (name, email, address, phone, IP address). Look at every field the entity holds, its nested types included. Use the highest that applies, in that order; none otherwise.
 - **Derived**: write `from <ids>` only when the repository states the derivation in words (schema documentation, a comment on the type or handler saying B is built from A).
@@ -154,7 +157,7 @@ Make groups only from these sources:
 
 Every group also holds the stores and channels that its members' own deployment files declare (their Terraform, manifests or compose services), in addition to the members its source gives, each with a member anchor at the line that declares it, unless a group inside it already holds that node.
 
-A source that holds every node of the model makes no group (a single source root, a catch-all CODEOWNERS entry, a label every workload carries). A technical layer or tier (frontend, backend, database, infrastructure, tools, a diagram package) is never a group. A group is inside another when every node of the first is in the second and both come from the same source (nested folders, a namespace and a sub-namespace).
+A source that holds every node of the model makes no group (a single source root, a catch-all CODEOWNERS entry, a label every workload carries). A technical layer or tier (frontend, backend, database, infrastructure, tools, a diagram package) is never a group, and neither is a group whose members are only stores and channels. A group is inside another when every node of the first is in the second and both come from the same source (nested folders, a namespace and a sub-namespace).
 
 ## Anchors
 

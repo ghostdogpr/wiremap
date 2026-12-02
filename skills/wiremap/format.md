@@ -9,6 +9,8 @@ A model is two files at the root of the repository:
 - `wiremap/model.txt`, the **model file**, holds the nodes, edges, data, groups and rules.
 - `wiremap/evidence.txt`, the **evidence file**, holds the anchors.
 
+Other files MAY live in `wiremap/` beside them, such as the skill's `conventions.md`: `wiremap` ignores them.
+
 The **repository root** is the directory that contains `wiremap/`. It may be a subdirectory of a git repository, such as one service of a monorepo. The **git root** is the nearest directory at or above the repository root that holds `.git`, a directory or, in a worktree or a submodule, a file.
 
 The format is designed to be read as a diff. Each edge is one line inside the block of the node it starts from, so a pull request changes one line per changed edge, and git's hunk header names the node. Each file has a single canonical form, which fixes spacing and sort order, so a diff shows only what changed.

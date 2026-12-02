@@ -11,29 +11,35 @@ Before anything else, run `wiremap --version`. In Claude Code, the Wiremap plugi
 
 Pick the mode:
 
-- **Extract**: the user asks for a model and the repository has no `wiremap/`, or asks for the model to be rebuilt.
-- **Update**: `wiremap/` exists and the code has changed since the model last matched it. A proposal of a change not built yet follows Planned in [extraction.md](extraction.md).
-- **PR report**: the user wants to know what a pull request changes in the architecture and the repository has no `wiremap/`. When it has one and the PR changes `wiremap/`, take the commits and unpack them as in steps 1 and 2, run `wiremap check --root <tmp>/head`, then `wiremap report --base <tmp>/base --root <tmp>/head`. When it has one and the PR doesn't change it, run Update on the PR's branch with the PR's base commit as its base: its last step prints the report.
+- **Extract**: the user asks for a model and the repository has none (no `wiremap/model.txt`), or asks for the model to be rebuilt.
+- **Update**: the model exists and the code has changed since the model last matched it. A proposal of a change not built yet follows Planned in [extraction.md](extraction.md).
+- **PR report**: the user wants to know what a pull request changes in the architecture and the repository has no model. When it has one and the PR changes `wiremap/model.txt` or `wiremap/evidence.txt`, take the commits and unpack them as in steps 1 and 2, run `wiremap check --root <tmp>/head`, then `wiremap report --base <tmp>/base --root <tmp>/head`. When it has one and the PR doesn't change it, run Update on the PR's branch with the PR's base commit as its base: its last step prints the report.
 
-The model is **reproducible**: two agents extracting the same commit write the same model. When a rule in [extraction.md](extraction.md) settles a choice, follow it even where you would choose otherwise. When no rule settles it, make the choice and record it as a **judgment call**: one line naming the fact it affects and why. Judgment calls and the topology you used go in your final message, or in the PR description when you write one, never in a file under `wiremap/`.
+The model is **reproducible**: two agents extracting the same commit write the same model. When a rule in [extraction.md](extraction.md) settles a choice, follow it even where you would choose otherwise. When no rule settles it, make the choice and record it as a **judgment call**: one line naming the fact it affects and why. Judgment calls and the topology you used go in your final message, or in the PR description when you write one, never in a file under `wiremap/` except as the conventions the user accepts (below).
 
 `rule` lines belong to the team: add, change or remove one only when the user asks, then run `wiremap check`, and otherwise keep every one exactly as it is. When `check` reports an edge that breaks a rule, the edge stays as the code makes it, and a rule that names a node, group or data entry the model no longer has stays too. These are the **rule problems**: report each in your final message.
 
+## Conventions
+
+A repository can keep its own conventions in `wiremap/conventions.md`, next to `model.txt` and `evidence.txt` and committed with them: free-form Markdown, one convention per bullet, such as which deployment is the topology, nodes or calls to leave out, what to name an actor, which folders make groups, or how to name data. Every mode reads it first when it exists. Where a convention differs from a rule in [extraction.md](extraction.md), the convention wins, and a choice a convention settles is not a judgment call. `wiremap` doesn't read the file.
+
+**Proposing conventions.** At the end of Extract, and of Update when it made new judgment calls, propose each judgment call as a convention: one bullet that states the choice for later runs, such as `- The topology is deploy/compose.yaml with deploy/compose.prod.yaml.` Write only the ones the user accepts, adding them to `wiremap/conventions.md` and creating it when it doesn't exist. Change the file otherwise only when the user asks.
+
 ## Extract
 
-1. Read [extraction.md](extraction.md) in full.
+1. Read [extraction.md](extraction.md) in full, and `wiremap/conventions.md` when it exists.
 2. Choose the topology, then list the nodes, then each node's edges, then the data and the groups, applying its rules. Read the code of every node: each edge comes from code or configuration you have read.
-3. Write `wiremap/model.txt` and `wiremap/evidence.txt`. When rebuilding, copy every `rule` line of the old model.
+3. Write `wiremap/model.txt` and `wiremap/evidence.txt`. When rebuilding, copy every `rule` line of the old model, and keep `wiremap/conventions.md` as it is.
 4. Run `wiremap fmt`, then `wiremap check`. Fix every problem it reports and run `check` again, until it prints nothing or only rule problems.
-5. End with the topology, the judgment calls, and a proposed line for the repository's `AGENTS.md` (or its `CLAUDE.md` when it has only that), such as: "A change to the architecture (a service, job, store, channel or external system, a call or connection between them, the data they exchange) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`." Ask before adding it.
+5. End with the topology, the judgment calls, and a proposed line for the repository's `AGENTS.md` (or its `CLAUDE.md` when it has only that), such as: "A change to the architecture (a service, job, store, channel or external system, a call or connection between them, the data they exchange) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`." Ask before adding it, and propose the judgment calls as conventions (Conventions above).
 
 ## Update
 
-The **base** is the commit the model last matched: the one the user names, else the last commit that changed `wiremap/` (`git log -1 --format=%H -- wiremap/`). When no commit has `wiremap/` yet, the base is `HEAD` and the base model is a copy of the working `wiremap/` made before any edit.
+The **base** is the commit the model last matched: the one the user names, else the last commit that changed the model, not one that changed only `wiremap/conventions.md` (`git log -1 --format=%H -- wiremap/model.txt wiremap/evidence.txt`). When no commit has the model yet, the base is `HEAD` and the base model is a copy of the working `wiremap/` made before any edit.
 
 The model is edited, never re-extracted. Every fact the change doesn't touch stays exactly as it is, even where you would have extracted it differently: keep its ids, names, data and anchors. When you think an untouched fact is wrong, say so in your final message and leave it.
 
-1. Read [extraction.md](extraction.md) in full. Unpack the base's model into a new temporary directory: `mkdir -p <tmp> && git archive <base> wiremap | tar -x -C <tmp>`. `<tmp>/wiremap/` is the base model.
+1. Read [extraction.md](extraction.md) in full, and `wiremap/conventions.md` when it exists. Unpack the base's model into a new temporary directory: `mkdir -p <tmp> && git archive <base> wiremap | tar -x -C <tmp>`. `<tmp>/wiremap/` is the base model.
 2. List the changed files: `git diff --name-status -M <base>`, plus the untracked ones (`git ls-files --others --exclude-standard`). Leave out `wiremap/`. In a model of a monorepo's subdirectory, list them for the whole git repository (`git -C <git root> ls-files --others --exclude-standard`; `git diff` already does): a change outside the root can move an anchor whose path starts with `/`, or add a neighbour's edge (Monorepos in extraction.md).
 3. **Re-check every anchor in a changed file** (modified, renamed or deleted), and every anchor whose snippet holds a value the change sets elsewhere:
    - the anchor still holds and the line still makes the fact: keep it as it is, even when the rest of the line changed;
@@ -52,13 +58,13 @@ The model is edited, never re-extracted. Every fact the change doesn't touch sta
    - Repeat until nothing more is removed.
    - Keep each remaining data entry as it is. Its schema stays while the file still exists and still holds its `#Name`, even when the new edges reach the entity through another protocol. When every edge that carried it at base is removed or changed, or the change edits the type it is about, re-check its sensitivity at head.
 6. Run `wiremap fmt`, then `wiremap check`. Fix every problem it reports and run `check` again, until it prints nothing or only rule problems.
-7. Run `wiremap report --base <tmp>` and end with its output, the nodes and edges still `planned` (the change didn't build them), and the judgment calls.
+7. Run `wiremap report --base <tmp>` and end with its output, the nodes and edges still `planned` (the change didn't build them), and the judgment calls. When it made new ones, propose them as conventions (Conventions above).
 
 ## PR report
 
 With no model, you write two **scoped models**, of the nodes the PR touches at its base and at its head, and `wiremap report` compares them. Nothing is written in the repository.
 
-1. Read [extraction.md](extraction.md) in full. Take the PR's base and head commits: the ones the user names, else the merge base with the default branch and `HEAD`.
+1. Take the PR's base and head commits: the ones the user names, else the merge base with the default branch and `HEAD`. Read [extraction.md](extraction.md) in full, and the head's `wiremap/conventions.md` when it has one (`git show <head>:wiremap/conventions.md`): both scoped models follow it.
 2. From the git root, unpack each commit into a new temporary directory: `mkdir -p <tmp>/base && git archive <commit> | tar -x -C <tmp>/base`, and the same for `<tmp>/head`.
 3. List the changed files: `git diff --name-status -M <base> <head>`.
 4. Find the **touched nodes**, at base and at head:
