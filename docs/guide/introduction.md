@@ -12,11 +12,4 @@ Here is the model of a small online bookshop. Hover or tap a node, and try the C
 
 For maps of real open-source systems, see the [examples](examples.md).
 
-## Limits
-
-- `check` finds each anchored line in its file, but doesn't prove that the code still does what the line says: a line can stay while the code around it changes. Updating the model with each change, as your agent does, re-reads the code the change touches.
-- It doesn't check that the model is complete: what the model leaves out has no anchor to check.
-- It doesn't read runtime traces: everything comes from the repository's files.
-- It gives no verdict on a change: it shows what changed, and your rules say what's forbidden.
-
 Next: [install Wiremap](install.md).
