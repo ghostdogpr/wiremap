@@ -81,6 +81,7 @@ object Shapes {
         val y    = if (kind == NodeKind.Channel) 4.0 else 7.0
         val side = kind match {
           case NodeKind.External => -16 + 6 * y / 16
+          case NodeKind.Job      => -10 - 6 * y / 16
           case NodeKind.Actor    => -circle(16, y)
           case NodeKind.Channel  => -circle(7.5, y)
           case _                 => shape.glyph.left
@@ -89,7 +90,7 @@ object Shapes {
     }
   }
 
-  // Wide: service and external labels sit inside the glyph, which grows to fit them; actor and channel labels sit below.
+  // Wide: service, job and external labels sit inside the glyph, which grows to fit them; actor and channel labels sit below.
   private def wide(kind: NodeKind, label: String, caption: Option[String]): Shape = {
     // The font size of the caption under the name, which says what the node is built on, in Geist Mono.
     val size = 10.0
@@ -101,6 +102,10 @@ object Shapes {
       case NodeKind.External =>
         val hw = 68.0.max(((31 + text(Text.sans(label, 12.5)) + 16) / 2).ceil)
         Shape(Box(-hw, -19, hw, 19), Nil, Point(-hw, 0), Point(hw, 0), hw)
+      // A job's left side is notched, and its right side points the way its edges leave.
+      case NodeKind.Job      =>
+        val hw = 68.0.max(((31 + text(Text.sans(label, 12.5)) + 16) / 2).ceil)
+        Shape(Box(-hw, -19, hw, 19), Nil, Point(-hw + 8, 0), Point(hw, 0), hw)
       case NodeKind.Store    =>
         val hw = 60.0.max((text(Text.sans(label, 12.5)) / 2 + 16).ceil)
         Shape(Box(-hw, -22, hw, 22), Nil, Point(-hw, 0), Point(hw, 0), hw)

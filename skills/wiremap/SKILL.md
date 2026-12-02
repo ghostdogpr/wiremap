@@ -25,7 +25,7 @@ The model is **reproducible**: two agents extracting the same commit write the s
 2. Choose the topology, then list the nodes, then each node's edges, then the data and the groups, applying its rules. Read the code of every node: each edge comes from code or configuration you have read.
 3. Write `wiremap/model.txt` and `wiremap/evidence.txt`. When rebuilding, copy every `rule` line of the old model.
 4. Run `wiremap fmt`, then `wiremap check`. Fix every problem it reports and run `check` again, until it prints nothing or only rule problems.
-5. End with the topology, the judgment calls, and a proposed line for the repository's `AGENTS.md` (or its `CLAUDE.md` when it has only that), such as: "A change to the architecture (a service, store, channel or external system, a call or connection between them, the data they exchange) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`." Ask before adding it.
+5. End with the topology, the judgment calls, and a proposed line for the repository's `AGENTS.md` (or its `CLAUDE.md` when it has only that), such as: "A change to the architecture (a service, job, store, channel or external system, a call or connection between them, the data they exchange) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`." Ask before adding it.
 
 ## Update
 
@@ -34,7 +34,7 @@ The **base** is the commit the model last matched: the one the user names, else 
 The model is edited, never re-extracted. Every fact the change doesn't touch stays exactly as it is, even where you would have extracted it differently: keep its ids, names, data and anchors. When you think an untouched fact is wrong, say so in your final message and leave it.
 
 1. Read [extraction.md](extraction.md) in full. Unpack the base's model into a new temporary directory: `mkdir -p <tmp> && git archive <base> wiremap | tar -x -C <tmp>`. `<tmp>/wiremap/` is the base model.
-2. List the changed files: `git diff --name-status -M <base>`, plus the untracked ones (`git ls-files --others --exclude-standard`). Leave out `wiremap/`.
+2. List the changed files: `git diff --name-status -M <base>`, plus the untracked ones (`git ls-files --others --exclude-standard`). Leave out `wiremap/`. In a model of a monorepo's subdirectory, list them for the whole git repository (`git -C <git root> ls-files --others --exclude-standard`; `git diff` already does): a change outside the root can move an anchor whose path starts with `/`, or add a neighbour's edge (Monorepos in extraction.md).
 3. **Re-check every anchor in a changed file** (modified, renamed or deleted), and every anchor whose snippet holds a value the change sets elsewhere:
    - the anchor still holds and the line still makes the fact: keep it as it is, even when the rest of the line changed;
    - the file was renamed and the line is unchanged: change the path only;
@@ -59,7 +59,7 @@ The model is edited, never re-extracted. Every fact the change doesn't touch sta
 With no model, you write two **scoped models**, of the nodes the PR touches at its base and at its head, and `wiremap report` compares them. Nothing is written in the repository.
 
 1. Read [extraction.md](extraction.md) in full. Take the PR's base and head commits: the ones the user names, else the merge base with the default branch and `HEAD`.
-2. Unpack each commit into a new temporary directory: `mkdir -p <tmp>/base && git archive <commit> | tar -x -C <tmp>/base`, and the same for `<tmp>/head`.
+2. From the git root, unpack each commit into a new temporary directory: `mkdir -p <tmp>/base && git archive <commit> | tar -x -C <tmp>/base`, and the same for `<tmp>/head`.
 3. List the changed files: `git diff --name-status -M <base> <head>`.
 4. Find the **touched nodes**, at base and at head:
    - every workload the PR declares, removes, or whose declaration it changes;

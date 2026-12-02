@@ -9,7 +9,7 @@ wiremap report --base <dir> [--link] [--root <dir>]
 wiremap view [--base <dir>] [--out <file> | --link] [--no-open] [--root <dir>]
 ```
 
-Every command works on the repository root given by `--root`, the current directory by default. It doesn't look for `wiremap/` in parent directories. Each problem's location and each file `fmt` prints start with `--root` as given, or with `--base` for the base's problems, so they hold from the current directory.
+Every command works on the repository root given by `--root`, the current directory by default. It doesn't look for `wiremap/` in parent directories, but `check` reads an anchor or schema path that starts with `/` from the git root at or above it, so `--root services/billing` checks the model of one directory of a monorepo. Each problem's location and each file `fmt` prints start with `--root` as given, or with `--base` for the base's problems, so they hold from the current directory.
 
 The exit status is 0 on success, 1 when a model has problems or a directory or file can't be read or written, and 2 on a wrong command line. `wiremap --help` prints the usage and `wiremap --version` the version.
 
@@ -41,6 +41,8 @@ With `--link`, the report ends with a line `[Open in the viewer](<link>)`, which
 ## view
 
 `view` writes the viewer page, a self-contained HTML file, and prints its path. With `--base <dir>`, the page also shows the change from the model at `<dir>`, which may have no `wiremap/`, as for `report`. The page goes to `--out`, or `wiremap.html` in the current directory. Only the files need to parse.
+
+When the model has no groups and at least one outside node, the Map draws a boundary around the nodes that aren't outside, actors aside, named after the directory `--root` names. The boundary is not part of the model: no other tab, and no report, shows it.
 
 `view` then opens the page in the default browser, through `xdg-open`, `open` or `start`, except with `--no-open` or when the `CI` environment variable is set. If the browser can't be opened, the path printed is all there is, and the exit status is still 0.
 

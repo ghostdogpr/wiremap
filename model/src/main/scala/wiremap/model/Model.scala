@@ -40,6 +40,7 @@ object DataId {
   */
 enum NodeKind(val keyword: String) {
   case Service  extends NodeKind("service")
+  case Job      extends NodeKind("job")
   case Store    extends NodeKind("store")
   case Channel  extends NodeKind("channel")
   case External extends NodeKind("external")

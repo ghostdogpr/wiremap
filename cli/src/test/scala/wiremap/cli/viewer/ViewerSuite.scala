@@ -379,6 +379,54 @@ class ViewerSuite extends munit.FunSuite {
     assert(hosted.contains(Viewer.hosted), "docs/public/view/index.html is missing or stale: run scripts/docs-demo.sh")
   }
 
+  test("a job is drawn with a shape of its own, notched where nothing arrives, and its tech is a language") {
+    val page  = Viewer.page(Models.model("job nightly-report on sql {\n  read orders-db\n}\nstore orders-db\n"), Models.evidence(""))
+    assert(data(page).contains(""""id":"nightly-report","kind":"job","name":null,"tech":"sql""""))
+    assert(page.contains("--k-job:"))
+    assert(page.contains("""const KINDS = ["actor", "service", "job", "store", "channel", "external"];"""))
+    assert(page.contains("""job: '<g class="ico">"""))
+    assert(page.contains("""n.kind === "service" || n.kind === "job" ? "language" : "engine""""))
+    val shape = Shapes.of(wiremap.model.NodeKind.Job, "nightly-report", Mode.Wide)
+    assertEquals((shape.in, shape.out), (Point(-shape.halfWidth + 8, 0), Point(shape.halfWidth, 0)))
+  }
+
+  test("with no group and an outside node, the Map frames the repository's own nodes, actors aside, in a boundary named after its folder") {
+    val text                                          = "service api {\n  call auth\n  write db\n}\nservice auth outside\nstore db\nactor user {\n  call api\n}\n"
+    val model                                         = Models.model(text)
+    val json                                          = data(Viewer.page(model, Models.evidence(""), folder = Some("shop")))
+    // The centre of a node in a layout, and the box of the boundary's region in it.
+    def at(id: String, key: String): (Double, Double) = {
+      val m = s""""id":"$id",.*?"$key":\\{"x":([-\\d.]+),"y":([-\\d.]+)""".r.findFirstMatchIn(json)
+      m.fold(fail(s"$id has no $key position"))(m => (m.group(1).toDouble, m.group(2).toDouble))
+    }
+    def frame(key: String): List[Double]              =
+      s""""boundary":\\{.*?"$key":\\{"box":\\[([^\\]]*)\\]""".r
+        .findFirstMatchIn(json)
+        .fold(fail(s"no boundary in $key"))(_.group(1).split(",").toList.map(_.toDouble))
+    assert(json.contains(""""boundary":{"name":"shop","h":{"box":"""), json)
+    List("h", "v").foreach { key =>
+      frame(key) match {
+        case List(left, top, width, height) =>
+          def inside(id: String): Boolean = { val (x, y) = at(id, key); x > left && x < left + width && y > top && y < top + height }
+          assert(inside("api") && inside("db"), key)
+          assert(!inside("auth") && !inside("user"), key)
+        case box                            => fail(s"the boundary's box in $key is $box")
+      }
+    }
+    // It is in no list of groups, and nothing else names it.
+    assert(json.contains(""""groups":[]"""), json)
+    assertEquals("shop".r.findAllIn(json).size, 1)
+    // A change carries it in the Change tab's layouts too.
+    assert(data(Viewer.page(model, Models.evidence(""), Some(model), Some("shop"))).contains(""""hc":{"box":"""))
+    // Without a folder, with a group or with no outside node, there is none, and the data is what it was.
+    val grouped                                       = Models.model(text + "group core {\n  member api\n}\n")
+    val own                                           = Models.model(text.replace(" outside", ""))
+    assert(!data(Viewer.page(grouped, Models.evidence(""), folder = Some("shop"))).contains("boundary"))
+    assert(!data(Viewer.page(own, Models.evidence(""), folder = Some("shop"))).contains("boundary"))
+    assertEquals(data(Viewer.page(own, Models.evidence(""), folder = Some("shop"))), data(Viewer.page(own, Models.evidence(""))))
+    assert(!data(Viewer.page(model, Models.evidence(""))).contains("boundary"))
+  }
+
   test("a node's tech anchors are those that repeat its tech") {
     val model    = Models.model("store db on mysql\n")
     val evidence = Models.evidence("store db {\n  at deploy.yaml | db:\n  on mysql known | the console\n  on postgres known | the old console\n}\n")

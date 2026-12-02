@@ -117,6 +117,9 @@ class FormatterSuite extends munit.FunSuite {
         |  write b
         |  call a : y, x
         |}
+        |job n {
+        |  read b
+        |}
         |service a
         |rule no consume, call from b
         |""".stripMargin
@@ -126,6 +129,9 @@ class FormatterSuite extends munit.FunSuite {
         |  write b
         |}
         |service a
+        |job n {
+        |  read b
+        |}
         |store b
         |actor user
         |

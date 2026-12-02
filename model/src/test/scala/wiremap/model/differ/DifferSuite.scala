@@ -96,6 +96,13 @@ class DifferSuite extends munit.FunSuite {
     )
   }
 
+  test("a service that becomes a job is changed in kind, and keeps its edges") {
+    val head = shop.replace("service checkout {", "job checkout {")
+    val d    = diff(shop, head)
+    assertEquals(d.nodes.changed.map(c => (c.base.kind, c.head.kind)), List((NodeKind.Service, NodeKind.Job)))
+    assert(d.edges.isEmpty)
+  }
+
   test("a node given a name, renamed or losing its name is changed, and its edges are not") {
     val named   = shop.replace("store orders-db\n", "store orders-db as OrdersDb\n").replace("service payments\n", "service payments as Payments\n")
     val renamed = named.replace("as OrdersDb", "as OrdersDB").replace("service payments as Payments\n", "service payments\n")

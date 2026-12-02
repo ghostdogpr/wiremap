@@ -7,7 +7,7 @@ Ask your agent:
 It adds the rule to `wiremap/model.txt` and runs `wiremap check`, which fails on every edge that breaks it. In the bookshop, shipping sends the customer's address to the carrier:
 
 ```
-wiremap/model.txt:7: shipping call carrier breaks `rule no call to any external carrying any pii` (line 36)
+wiremap/model.txt:7: shipping call carrier breaks `rule no call to any external carrying any pii` (line 39)
   at services/shipping/src/main/java/bookshop/shipping/CarrierClient.java | URI.create(config.carrierUrl()) (wiremap/evidence.txt:13)
   at deploy/shipping.env | CARRIER_URL=https://api.carrier.example.com (wiremap/evidence.txt:14)
 1 problem

@@ -21,16 +21,17 @@ object Viewer {
   // any change to the data that a page of another version would read wrong.
   val Format: Int = 1
 
-  def page(model: Model, evidence: Evidence, base: Option[Model] = None): String =
-    hosted.replace("/*__DATA__*/null", data(model, evidence, base).render)
+  // `folder` is the name of the repository root's directory, which names the boundary the Map draws around the repository's own nodes.
+  def page(model: Model, evidence: Evidence, base: Option[Model] = None, folder: Option[String] = None): String =
+    hosted.replace("/*__DATA__*/null", data(model, evidence, base, folder).render)
 
   // A link to the hosted viewer at `viewer` that carries the page's data, made by wiremap `version`, opening on the Change tab with a base
   // and on the Map without one.
-  def link(viewer: String, version: String, model: Model, evidence: Evidence, base: Option[Model] = None): String = {
+  def link(viewer: String, version: String, model: Model, evidence: Evidence, base: Option[Model] = None, folder: Option[String] = None): String = {
     val payload = Json.obj(
       "wiremap" -> Json.str(version),
       "format"  -> Json.Num(Format),
-      "page"    -> data(model, evidence, base)
+      "page"    -> data(model, evidence, base, folder)
     )
     s"$viewer#${deflated(payload.render)}~${if (base.isDefined) "change" else "map"}"
   }
@@ -56,7 +57,22 @@ object Viewer {
     )
   }
 
-  private def data(headModel: Model, evidence: Evidence, base: Option[Model]): Json = {
+  // A model with no groups and an outside node has a boundary around its own nodes, actors aside, laid out as a group named `folder`.
+  private def boundary(model: Model, folder: Option[String]): Option[Group] =
+    folder.filter(_ => model.groups.isEmpty && model.nodes.exists(_.presence == Presence.Outside)).map { name =>
+      val own = model.nodes.filter(n => n.presence != Presence.Outside && n.kind != NodeKind.Actor).map(n => Member(n.id, Nil, 0))
+      Group(GroupId(name), own, Nil, Nil, Nil, 0)
+    }
+
+  // The layout of `model`, with the region of its boundary, if it has one, apart from the regions of its groups.
+  private def laidOut(model: Model, folder: Option[String], mode: Mode, apart: (NodeId, EdgeKind, NodeId) => Int): (Layout, Option[Region]) =
+    boundary(model, folder).fold((Layout.compute(model, mode, apart), None)) { frame =>
+      val layout       = Layout.compute(model.copy(groups = List(frame)), mode, apart)
+      val (own, other) = layout.regions.partition(_.group == frame.id)
+      (layout.copy(regions = other), own.headOption)
+    }
+
+  private def data(headModel: Model, evidence: Evidence, base: Option[Model], folder: Option[String]): Json = {
     val diff  = base.map(Wiremap.diff(_, headModel))
     val model = diff.fold(headModel)(union(headModel, _))
 
@@ -71,10 +87,11 @@ object Viewer {
     val edgeMarks = marks(_.edges, (e: EdgeOf) => (e.source, e.edge.kind, e.edge.target))(e => Json.Obj(edgeFields(e.edge)))
     // The head's layout under each mode's key, and with a base, the Change tab's under the key followed by `c`, where edges added, removed
     // and changed are in sets 1, 2 and 3, apart from the others and from each other.
-    val layouts   = Mode.values.toList.map(mode => mode.key -> Layout.compute(headModel, mode)) ++
+    val laid      = Mode.values.toList.map(mode => mode.key -> laidOut(headModel, folder, mode, (_, _, _) => 0)) ++
       diff.toList.flatMap(_ =>
-        Mode.values.toList.map(mode => s"${mode.key}c" -> Layout.compute(model, mode, (s, k, t) => edgeMarks.get((s, k, t)).fold(0)(_.ordinal + 1)))
+        Mode.values.toList.map(mode => s"${mode.key}c" -> laidOut(model, folder, mode, (s, k, t) => edgeMarks.get((s, k, t)).fold(0)(_.ordinal + 1)))
       )
+    val layouts   = laid.map((key, l) => key -> l._1)
     val graph     = Graph(model)
     val known     = graph.nodes.map(_.id).toSet
     val anchors   = evidence.nodes.groupBy(_.id)
@@ -114,12 +131,11 @@ object Viewer {
       Json.obj("x" -> Json.Num(p.center.x), "y" -> Json.Num(p.center.y), "hw" -> Json.Num(p.shape.halfWidth))
     }
     val routeAt                                                                                        = drawn(_.edges, r => (r.source, r.kind, r.target))(r => Json.obj("d" -> Json.str(path(r)), "head" -> Json.str(head(r))))
-    val regionAt                                                                                       = drawn(_.regions, _.group) { r =>
-      Json.obj(
-        "box"  -> Json.arr(List(r.box.left, r.box.top, r.box.width, r.box.height).map(Json.Num(_))),
-        "name" -> Json.arr(List(r.name.left, r.name.top + Shapes.NameAscent).map(Json.Num(_)))
-      )
-    }
+    def region(r: Region): Json                                                                        = Json.obj(
+      "box"  -> Json.arr(List(r.box.left, r.box.top, r.box.width, r.box.height).map(Json.Num(_))),
+      "name" -> Json.arr(List(r.name.left, r.name.top + Shapes.NameAscent).map(Json.Num(_)))
+    )
+    val regionAt                                                                                       = drawn(_.regions, _.group)(region)
 
     val nodes = graph.nodes.map { n =>
       Json.Obj(
@@ -185,6 +201,11 @@ object Viewer {
       )
     }
 
+    // Only when a layout draws one, so that the data of a model without it stays as it was.
+    val frame = folder.filter(_ => laid.exists(_._2._2.isDefined)).toList.map { name =>
+      "boundary" -> Json.Obj(("name" -> Json.str(name)) :: laid.map((key, l) => key -> l._2.fold(Json.Null)(region)))
+    }
+
     val change = diff.toList.map { d =>
       "change" -> Json.obj("rules" -> Json.obj("added" -> rules(d.rules.added), "removed" -> rules(d.rules.removed)))
     }
@@ -196,7 +217,7 @@ object Viewer {
         "edges"  -> Json.arr(links),
         "data"   -> Json.arr(data),
         "groups" -> Json.arr(groups)
-      ) ++ change
+      ) ++ frame ++ change
     )
   }
 

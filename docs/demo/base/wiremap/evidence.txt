@@ -11,6 +11,11 @@ service web {
   on typescript at web/package.json | "typescript": "^5.6.0"
   call orders at web/src/api/orders.ts | const ordersUrl = process.env.ORDERS_URL ?? "http://orders:8080";
 }
+job sales-report {
+  at deploy/scheduled-queries.yaml | - name: sales-report
+  on sql at deploy/scheduled-queries.yaml | query: sql/sales-report.sql
+  read orders-db at sql/sales-report.sql | FROM orders
+}
 store orders-db {
   at deploy/compose.yaml | orders-db:
   on postgres at deploy/compose.yaml | image: postgres:17

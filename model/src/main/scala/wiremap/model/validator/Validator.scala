@@ -58,13 +58,14 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
       (outside ++ n.name.flatMap(nameProblem(n.id, _)) ++ tech).map(inModel(n.line, _))
     }
 
-  // The kinds whose nodes may say what they are built on: the language of a service, the engine of a store or a channel.
-  private def hasTech(kind: NodeKind): Boolean = kind == NodeKind.Service || kind == NodeKind.Store || kind == NodeKind.Channel
+  // The kinds whose nodes may say what they are built on: the language of a service or a job, the engine of a store or a channel.
+  private def hasTech(kind: NodeKind): Boolean =
+    kind == NodeKind.Service || kind == NodeKind.Job || kind == NodeKind.Store || kind == NodeKind.Channel
 
   // A tech is one lowercase word with no version, so that `postgres:16` and `postgres:17` are the same, on a kind that may have one;
   // `subject` says what can't have it.
   private def techProblem(kind: NodeKind, tech: String, subject: => String): Option[String] =
-    if (!hasTech(kind)) Some(s"$subject; only services, stores and channels have `on`")
+    if (!hasTech(kind)) Some(s"$subject; only services, jobs, stores and channels have `on`")
     else if (tech.headOption.exists(c => c >= 'a' && c <= 'z') && tech.forall(c => (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) None
     else Some(s"`$tech` is not one lowercase word: a lowercase letter, then lowercase letters and digits, with no version")
 

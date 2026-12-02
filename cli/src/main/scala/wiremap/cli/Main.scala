@@ -168,7 +168,8 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
       (base, baseEvidence) <- loadBase(options.base)
     } yield {
       out.print(Wiremap.report(base, baseEvidence, head, evidence))
-      if (options.link.value) out.print(s"\n[Open in the viewer](${Viewer.link(viewer, Main.version, head, evidence, Some(base))})\n")
+      if (options.link.value)
+        out.print(s"\n[Open in the viewer](${Viewer.link(viewer, Main.version, head, evidence, Some(base), folder(options.root))})\n")
       // A PrintStream keeps its write errors, such as a full disk, to itself until asked.
       if (out.checkError()) {
         line(err, "wiremap: the report can't be written")
@@ -188,7 +189,7 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
         base             <- options.base.fold(Right(None))(loadBase(_).map(b => Some(b._1)))
       } yield
         if (options.link.value) {
-          line(out, Viewer.link(viewer, Main.version, head, evidence, base))
+          line(out, Viewer.link(viewer, Main.version, head, evidence, base, folder(options.root)))
           0
         } else page(options, head, evidence, base)
       result.merge
@@ -196,7 +197,7 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
 
   private def page(options: ViewOptions, head: Model, evidence: Evidence, base: Option[Model]): Int = {
     val page = cwd.resolve(options.out.getOrElse("wiremap.html"))
-    Try(Files.write(page, Viewer.page(head, evidence, base).getBytes(UTF_8))).toEither.fold(
+    Try(Files.write(page, Viewer.page(head, evidence, base, folder(options.root)).getBytes(UTF_8))).toEither.fold(
       e => {
         line(err, s"wiremap: $page can't be written: ${e.getMessage}")
         1
@@ -208,6 +209,9 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
       }
     )
   }
+
+  // The name of the directory that the repository at `dir` is, with links followed, or none for a file system's root.
+  private def folder(dir: String): Option[String] = Try(cwd.resolve(dir).toRealPath()).toOption.flatMap(p => Option(p.getFileName)).map(_.toString)
 
   // The model and evidence of the repository at `dir`, or the exit status once their problems are on `err`.
   private def load(dir: String): Either[Int, (Model, Evidence)] = directory(dir).flatMap(parse(dir, _))

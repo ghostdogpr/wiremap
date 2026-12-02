@@ -9,7 +9,7 @@ A model is two files at the root of the repository:
 - `wiremap/model.txt`, the **model file**, holds the nodes, edges, data, groups and rules.
 - `wiremap/evidence.txt`, the **evidence file**, holds the anchors.
 
-The **repository root** is the directory that contains `wiremap/`.
+The **repository root** is the directory that contains `wiremap/`. It may be a subdirectory of a git repository, such as one service of a monorepo. The **git root** is the nearest directory at or above the repository root that holds `.git`, a directory or, in a worktree or a submodule, a file.
 
 The format is designed to be read as a diff. Each edge is one line inside the block of the node it starts from, so a pull request changes one line per changed edge, and git's hunk header names the node. Each file has a single canonical form, which fixes spacing and sort order, so a diff shows only what changed.
 
@@ -189,7 +189,7 @@ node-anchors   ::= node-kind SP node-id OPEN ( SP ( "on" SP tech SP | edge-kind 
 group-anchors  ::= "group" SP group-id OPEN ( SP ( "member" SP node-id SP )? anchor EOL )* CLOSE
 anchor         ::= "at" SP path SP "|" SP snippet | "known" SP "|" SP text
 
-node-kind      ::= "service" | "store" | "channel" | "external" | "actor"
+node-kind      ::= "service" | "job" | "store" | "channel" | "external" | "actor"
 edge-kind      ::= "call" | "read" | "write" | "publish" | "consume"
 level          ::= "secret" | "payment" | "pii"
 OPEN           ::= " "* "{" EOL
@@ -211,10 +211,13 @@ A node is something deployed or used on its own, with no parts the model describ
 | Kind       | What it is                                                         |
 |------------|--------------------------------------------------------------------|
 | `service`  | a workload that runs code                                          |
+| `job`      | work a platform runs on a schedule or a trigger                    |
 | `store`    | a database, cache or shared volume, as code connects to it         |
 | `channel`  | a topic, queue or exchange that code publishes to or consumes from |
 | `external` | a system the product uses but does not build                       |
 | `actor`    | someone who uses the system, such as `user` or `operator`          |
+
+A job has no long-running workload of its own: a scheduled query, a Dataflow or Cloud Scheduler job, a Kubernetes CronJob. Work that a service schedules in its own code or deployment is part of that service.
 
 ### Names
 
@@ -227,16 +230,16 @@ A name is how the node is shown, not a claim about the architecture, so it needs
 
 ### Engines and languages
 
-`on <tech>` says what a node is built on: the engine of a store or a channel, such as `store orders-db on postgres` or `channel orders on kafka`, or the language of a service, such as `service cartservice as CartService on csharp`. A service's language is the language of its entry point. A framework is never a tech.
+`on <tech>` says what a node is built on: the engine of a store or a channel, such as `store orders-db on postgres` or `channel orders on kafka`, or the language of a service or a job, such as `service cartservice as CartService on csharp` or `job nightly-report on sql`. A service's or a job's language is the language of its entry point, or of its query. A framework is never a tech.
 
-- Only a service, a store or a channel MAY have a tech. An external or an actor MUST NOT.
+- Only a service, a job, a store or a channel MAY have a tech. An external or an actor MUST NOT.
 - A tech MUST be one lowercase word: an ASCII lowercase letter, then ASCII lowercase letters and digits. It names the engine or the language without a version, so a store whose image moves from `postgres:16` to `postgres:17` stays `on postgres`.
 
 A tech is free text of that shape: `check` doesn't know which words name real engines and languages, so `postgres` and `postgresql` are two different techs. Unlike a name, a tech is a claim about the architecture, so it is anchored, by a [tech anchor](#evidence-and-anchors).
 
 ### Outside nodes
 
-A node marked `outside` is not defined in the repository. Examples are another repository's service, a SaaS API and a topic another team owns. An actor MUST NOT be marked `outside`. An outside node MAY start edges, such as the webhooks the repository receives.
+A node marked `outside` is not defined under the repository root. Examples are another repository's service, a service in another directory of the same monorepo, a SaaS API and a topic another team owns. An actor MUST NOT be marked `outside`. An outside node MAY start edges, such as the webhooks the repository receives.
 
 ### Planned nodes and edges
 
@@ -254,8 +257,8 @@ An edge is one node acting on another. It is written in the block of the node it
 | `publish` | `channel`             | sends messages to the channel              |
 | `consume` | `channel`             | receives messages from the channel         |
 
-- A channel MUST NOT start edges.
-- An edge's target MUST NOT be its source, except a `call`'s from a service: a service MAY call itself when replicas of it call each other, such as pods that forward a message to the pod that owns it. An external or an actor MUST NOT call itself, since the model does not describe its insides.
+- A channel MUST NOT start edges, and no edge targets a job: a job acts, and nothing acts on it.
+- An edge's target MUST NOT be its source, except a `call`'s from a service: a service MAY call itself when replicas of it call each other, such as pods that forward a message to the pod that owns it. An external or an actor MUST NOT call itself, since the model does not describe its insides, and a job can't, since nothing calls a job.
 - A node MUST NOT have two edges with the same kind and target.
 - A node MUST NOT have both a `read` and a `write` to the same store.
 
@@ -298,7 +301,7 @@ A list of selectors selects what any one of them selects. A node selector select
 
 - A rule MUST NOT list both `read` and `write`. A list that matches every kind (`call, read, publish, consume`) MUST be written `edge`.
 - A rule MUST NOT have two `except` clauses with the same `from` and `to` selectors.
-- A selector with a tech MUST name the kind `service`, `store` or `channel`, and its tech MUST have the shape of a tech.
+- A selector with a tech MUST name the kind `service`, `job`, `store` or `channel`, and its tech MUST have the shape of a tech.
 - An edge MUST NOT break a rule.
 
 ### Evidence and anchors
@@ -307,7 +310,8 @@ An anchor is an `at` line, which points to a line of a file in the repository, o
 
 An `at` anchor **holds** when the working tree has a regular file at exactly its path, matched case-sensitively, where no segment of the path is a symbolic link, and the file contains the snippet byte for byte. Every `at` anchor MUST hold. The text of a `known` anchor is not checked.
 
-- A path MUST be relative to the repository root, use `/` as its separator, and have no empty, `.` or `..` segment. It MUST NOT be inside `wiremap/`, whose files would hold any snippet.
+- A path is relative to the repository root, or, when it starts with `/`, to the git root, so that a model of a subdirectory can anchor shared code and files at the top of the git repository (`/proto/order.proto`, `/CODEOWNERS`). A path that starts with `/` MUST have a git root.
+- A path MUST use `/` as its separator and have no empty, `.` or `..` segment after its leading `/`, if any. It MUST NOT be inside the repository root's `wiremap/`, whose files would hold any snippet, whichever way it is written.
 - A node block's kind MUST be that of its node. A node or group MUST NOT have more than one block.
 - A tech anchor MUST repeat its node's tech, so a node with no tech has none. An edge anchor MUST name an edge of that node, by its kind and target. A member anchor MUST name a member of that group.
 - A node that is not outside, not planned and not an actor MUST have one or two anchors of its own. An outside node, a planned node or an actor MUST NOT have any.
@@ -317,7 +321,7 @@ An `at` anchor **holds** when the working tree has a regular file at exactly its
 - `at` and `known` anchors MAY be mixed for the same node, tech, edge, group or member, and both count towards the numbers above.
 - The same anchor MUST NOT appear twice for the same node, tech, edge, group or member.
 
-`check` does not judge which lines are anchored. A node's first anchor should be the line that defines it. A tech's should be the line that names the engine or the language: an image (`image: postgres:16`), the scheme of a connection string (`postgres://`), the client library the code connects with, or for a service the build file that builds it (`build.sbt`, `go.mod`, a `.csproj`, `package.json`). An edge's first anchor should be the line whose removal would remove the edge, such as a client's creation, a listener annotation or an infrastructure resource. Its second, when the target's address or name is written elsewhere (a connection string, a topic name in configuration), should be the line that writes it. A group stated as a whole, by a namespace or an ownership entry, should be anchored by its own `at` lines, and a group whose members a document states one by one, per member. A `known` anchor should be used only when the proof is outside the repository, such as a subscription made in a cloud console, and its text should say where that proof is.
+`check` does not judge which lines are anchored. A node's first anchor should be the line that defines it. A tech's should be the line that names the engine or the language: an image (`image: postgres:16`), the scheme of a connection string (`postgres://`), the client library the code connects with, or for a service or a job the build file that builds it (`build.sbt`, `go.mod`, a `.csproj`, `package.json`). An edge's first anchor should be the line whose removal would remove the edge, such as a client's creation, a listener annotation or an infrastructure resource. Its second, when the target's address or name is written elsewhere (a connection string, a topic name in configuration), should be the line that writes it. A group stated as a whole, by a namespace or an ownership entry, should be anchored by its own `at` lines, and a group whose members a document states one by one, per member. A `known` anchor should be used only when the proof is outside the repository, such as a subscription made in a cloud console, and its text should say where that proof is.
 
 ## Canonical form
 

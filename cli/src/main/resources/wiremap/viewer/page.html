@@ -36,6 +36,7 @@ try {
   --node-bg: #121724;
   --node-bg-2: #171d2c;
   --k-service: #8b9dff;
+  --k-job: #b5d95a;
   --k-store: #f3b64a;
   --k-channel: #31d3bd;
   --k-external: #ff7a90;
@@ -55,7 +56,7 @@ try {
     --bg: #f5f6fa; --bg-2: #eef0f6; --surface: #ffffff; --surface-2: #f1f3f8; --surface-3: #e8ebf3;
     --line: #e3e6ee; --line-2: #d3d8e3; --fg: #131722; --fg-2: #3a4152; --muted: #626b80; --faint: #a3abbd;
     --edge: #c9cfdb; --edge-2: #aeb6c6; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc;
-    --k-service: #4b5fe0; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
+    --k-service: #4b5fe0; --k-job: #6a8a12; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
     --sens-payment: #d6405c; --sens-pii: #8d45dc; --sens-secret: #d93d3d; --sens-none: #0b7fb0;
     --add: #17a052; --del: #d93d3d; --mod: #d8670c; --warn: #b88a00;
     --g0: #b9651c; --g1: #23864f; --g2: #2d6cc2; --g3: #a23fae;
@@ -67,7 +68,7 @@ try {
   --bg: #f5f6fa; --bg-2: #eef0f6; --surface: #ffffff; --surface-2: #f1f3f8; --surface-3: #e8ebf3;
   --line: #e3e6ee; --line-2: #d3d8e3; --fg: #131722; --fg-2: #3a4152; --muted: #626b80; --faint: #a3abbd;
   --edge: #c9cfdb; --edge-2: #aeb6c6; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc;
-  --k-service: #4b5fe0; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
+  --k-service: #4b5fe0; --k-job: #6a8a12; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
   --sens-payment: #d6405c; --sens-pii: #8d45dc; --sens-secret: #d93d3d; --sens-none: #0b7fb0;
   --add: #17a052; --del: #d93d3d; --mod: #d8670c; --warn: #b88a00;
   --g0: #b9651c; --g1: #23864f; --g2: #2d6cc2; --g3: #a23fae;
@@ -227,7 +228,7 @@ a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
 
 /* svg */
 #g text { font-family: Geist, ui-sans-serif, system-ui, sans-serif; fill: var(--fg); pointer-events: none; }
-.k-service { --c: var(--k-service); } .k-store { --c: var(--k-store); } .k-channel { --c: var(--k-channel); }
+.k-service { --c: var(--k-service); } .k-job { --c: var(--k-job); } .k-store { --c: var(--k-store); } .k-channel { --c: var(--k-channel); }
 .k-external { --c: var(--k-external); } .k-actor { --c: var(--k-actor); }
 .node { cursor: pointer; transition: opacity .3s; outline: none; }
 .node .shape { fill: var(--node-bg); stroke: color-mix(in srgb, var(--c) 42%, var(--line-2)); stroke-width: 1.2; transition: stroke .25s, fill .25s; }
@@ -270,6 +271,9 @@ a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
 .group .gbox { fill: color-mix(in srgb, var(--gc) 7%, transparent); stroke: color-mix(in srgb, var(--gc) 30%, transparent); stroke-width: 1; transition: fill .3s, stroke .3s; }
 .group.glit .gbox { fill: color-mix(in srgb, var(--gc) 12%, transparent); stroke: color-mix(in srgb, var(--gc) 60%, transparent); }
 .group .gname { font-family: "Geist Mono", monospace !important; font-size: 10px; letter-spacing: .04em; fill: color-mix(in srgb, var(--gc) 80%, var(--muted)) !important; }
+/* The boundary around the repository's own nodes, in a model with no groups and an outside node: not a group, so drawn plainer. */
+.group.boundary { --gc: var(--muted); }
+.group.boundary .gbox { fill: color-mix(in srgb, var(--gc) 4%, transparent); stroke-dasharray: 6 4; }
 
 /* what the head removed is drawn only on the Change tab */
 #g:not(.changemode) .was { display: none; }
@@ -444,7 +448,7 @@ async function linked(text) {
 // Anyone can make a link, so the page takes only data of the shape wiremap writes, whose words (kinds, presences, sensitivities,
 // changes) are the format's own: the page writes those into its HTML as they are.
 const WORDS = {
-  kind: ["actor", "service", "store", "channel", "external", "call", "read", "write", "publish", "consume"],
+  kind: ["actor", "service", "job", "store", "channel", "external", "call", "read", "write", "publish", "consume"],
   presence: ["built", "outside", "planned"], sensitive: [null, "secret", "payment", "pii"], ch: [null, "add", "del", "mod"],
 };
 function valid(page) {
@@ -458,6 +462,7 @@ function valid(page) {
   if (!obj(page) || !obj(page.box) || !words(page) || !Array.isArray(page.nodes)) return false;
   if (!["h", "v", ...(page.change ? ["hc", "vc"] : [])].every(box)) return false;
   if (page.change && !(obj(page.change) && obj(page.change.rules) && strs(page.change.rules.added) && strs(page.change.rules.removed))) return false;
+  if (page.boundary !== undefined && !(obj(page.boundary) && typeof page.boundary.name === "string")) return false;
   const ids = new Set(page.nodes.map(n => obj(n) && n.id));
   return list(page.nodes, n => anchors(n.anchors) && anchors(n.techAnchors))
     && list(page.edges, e => ids.has(e.src) && ids.has(e.tgt) && strs(e.data) && strs(e.breaks) && anchors(e.anchors))
@@ -487,8 +492,8 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const $ = s => document.querySelector(s);
-const KINDS = ["actor", "service", "store", "channel", "external"];
-const PLURAL = { service: "services", store: "stores", channel: "channels", external: "externals", actor: "actors" };
+const KINDS = ["actor", "service", "job", "store", "channel", "external"];
+const PLURAL = { service: "services", job: "jobs", store: "stores", channel: "channels", external: "externals", actor: "actors" };
 // A channel edge, which only a publish or a consume is: the Change tab may put a removed call back on a node that became a channel.
 const isPipe = e => e.kind === "publish" || e.kind === "consume";
 const sensColor = s => `var(--sens-${s || "none"})`;
@@ -505,6 +510,7 @@ const warnIcon = (size = 12, cls = "") => `<svg class="warnmark ${cls}" width="$
 // ---------- icons ----------
 const ICON = {
   service: '<path class="ico" d="M0,-6 L5.2,-3 L5.2,3 L0,6 L-5.2,3 L-5.2,-3 Z M0,0 L5.2,-3 M0,0 L0,6 M0,0 L-5.2,-3"/>',
+  job: '<g class="ico"><circle cx="0" cy="0" r="5.8"/><path d="M0,-3.4 V0 L2.6,1.8"/></g>',
   store: '<g class="ico"><ellipse cx="0" cy="-4" rx="5.5" ry="2.2"/><path d="M-5.5,-4 V4 A5.5,2.2 0 0 0 5.5,4 V-4 M-5.5,0 A5.5,2.2 0 0 0 5.5,0"/></g>',
   channel: '<g class="ico"><path d="M-6,-2.5 H6 M-6,2.5 H6"/><circle cx="0" cy="0" r="1" class="icof"/></g>',
   external: '<g class="ico"><circle cx="0" cy="0" r="5.8"/><path d="M-5.8,0 H5.8 M0,-5.8 C3,-3 3,3 0,5.8 C-3,3 -3,-3 0,-5.8"/></g>',
@@ -551,6 +557,13 @@ function build() {
   const gG = el("g", { class: "groups" }, svg), gE = el("g", { class: "edges" }, svg), gP = el("g", { class: "pipes" }, svg);
   const gN = el("g", { class: "nodes" }, svg);
 
+  // The repository's boundary, which is in no list and no panel: it only frames the nodes that aren't outside.
+  const b = D.boundary && D.boundary[K];
+  if (b) {
+    const g = el("g", { class: "group boundary" }, gG);
+    el("rect", { class: "gbox", x: b.box[0], y: b.box[1], width: b.box[2], height: b.box[3], rx: O === "h" ? 18 : 14 }, g);
+    const t = el("text", { class: "gname", x: b.name[0], y: b.name[1] }, g); t.textContent = D.boundary.name;
+  }
   for (const gr of D.groups) {
     const r = gr[K];
     if (!r) continue;
@@ -631,9 +644,10 @@ function drawNode(n, g) {
   const cap = !!n.tech;
   if (O === "h") {
     const hw = n[K].hw;
-    if (k === "service" || k === "external") {
+    if (k === "service" || k === "job" || k === "external") {
       el("rect", { class: "halo", x: -hw + 6, y: -15, width: 2 * hw - 12, height: 30, rx: 12 }, g);
       if (k === "external") el("path", { class: "shape", d: `M${-hw + 10},-19 H${hw - 10} L${hw},0 L${hw - 10},19 H${-hw + 10} L${-hw},0 Z` }, g);
+      else if (k === "job") el("path", { class: "shape", d: `M${-hw},-19 H${hw - 10} L${hw},0 L${hw - 10},19 H${-hw} L${-hw + 8},0 Z` }, g);
       else el("rect", { class: "shape", x: -hw, y: -19, width: 2 * hw, height: 38, rx: 10 }, g);
       ico(-hw + 18, 0, 1.05);
       label(-hw + 31, cap ? -1 : 4.5, "start");
@@ -674,6 +688,7 @@ function drawNode(n, g) {
     } else {
       el("rect", { class: "halo", x: -13, y: -13, width: 26, height: 26, rx: 8 }, g);
       if (k === "external") el("path", { class: "shape", d: "M-10,-16 H10 L16,0 L10,16 H-10 L-16,0 Z" }, g);
+      else if (k === "job") el("path", { class: "shape", d: "M-16,-16 H10 L16,0 L10,16 H-16 L-10,0 Z" }, g);
       else el("rect", { class: "shape", x: -16, y: -16, width: 32, height: 32, rx: 9 }, g);
       ico(0, 0, 1.05);
     }
@@ -685,8 +700,8 @@ function drawNode(n, g) {
 function drawMark(n, g) {
   const k = n.kind, hw = O === "h" ? n[K].hw : 0;
   const at = O === "h"
-    ? { service: [hw - 3, -18], external: [hw - 10, -18], store: [hw - 3, -16], actor: [16, -16], channel: [9, -9] }[k]
-    : { service: [14, -14], external: [10, -15], store: [15, -12], actor: [12, -12], channel: [8, -8] }[k];
+    ? { service: [hw - 3, -18], job: [hw - 10, -18], external: [hw - 10, -18], store: [hw - 3, -16], actor: [16, -16], channel: [9, -9] }[k]
+    : { service: [14, -14], job: [10, -15], external: [10, -15], store: [15, -12], actor: [12, -12], channel: [8, -8] }[k];
   const r = O === "h" ? 6 : 5.2, d = r * .5;
   const sign = { add: `M${-d},0 H${d} M0,${-d} V${d}`, del: `M${-d},0 H${d}`, mod: `M${-d * .2},0 H${d * .2}` }[n.ch];
   const m = el("g", { class: `mark ${n.ch}`, transform: `translate(${at[0]},${at[1]})` }, g);
@@ -711,8 +726,8 @@ const shown = n => n.name || n.id;
 const words = html => html.replace(/(\p{Ll}|\p{Nd})(?=\p{Lu})/gu, "$1<wbr>");
 // A node's name in a tag, with its id on hover.
 const named = (n, tag = "b", attrs = "") => `<${tag}${attrs}${n.name ? ` title="${esc(n.id)}"` : ""}>${esc(shown(n))}</${tag}>`;
-// What a node's tech is: a service's language, or the engine of a store or a channel.
-const techWord = n => n.kind === "service" ? "language" : "engine";
+// What a node's tech is: the language of a service or a job, or the engine of a store or a channel.
+const techWord = n => n.kind === "service" || n.kind === "job" ? "language" : "engine";
 const nodeName = id => { const n = N.get(id); return named(n, "span", ` class="who k-${n.kind}" data-node="${esc(id)}"`); };
 // A data tag opens the Data tab on its entry, unless the head no longer has the entry.
 const dataTag = (d, cls = "") => {

@@ -368,8 +368,8 @@ class ValidatorSuite extends munit.FunSuite {
         m(5, techShape("c-sharp")),
         m(6, techShape("2go")),
         m(7, techShape("Postgres")),
-        m(9, "external `f` cannot be `on rest`; only services, stores and channels have `on`"),
-        m(10, "actor `u` cannot be `on human`; only services, stores and channels have `on`")
+        m(9, "external `f` cannot be `on rest`; only services, jobs, stores and channels have `on`"),
+        m(10, "actor `u` cannot be `on human`; only services, jobs, stores and channels have `on`")
       )
     )
   }
@@ -446,6 +446,51 @@ class ValidatorSuite extends munit.FunSuite {
     assertEquals(
       check(model, evidence),
       List(m(6, "external `e` calls itself; only a service may"), m(9, "a call edge cannot target actor `u`"))
+    )
+  }
+
+  test("a job starts edges like a service, may have a tech, and is no edge's target, its own included") {
+    val model    =
+      """service a {
+        |  call b : x
+        |  call j
+        |}
+        |service b
+        |job j on sql {
+        |  call b
+        |  call j
+        |  write c
+        |  publish d
+        |}
+        |store c {
+        |  read j
+        |}
+        |channel d
+        |
+        |data x
+        |
+        |rule no write from any job on sql to c except from j
+        |""".stripMargin
+    val evidence = baseEvidence.replace("  call b at src/a.go | b.New()\n", "  call b at src/a.go | b.New()\n  call j at src/a.go | c.New()\n") +
+      """job j {
+        |  at deploy.yaml | c:
+        |  on sql at deploy.yaml | d:
+        |  call b at src/a.go | b.New()
+        |  call j at src/a.go | c.New()
+        |  write c at src/a.go | c.New()
+        |  publish d at src/a.go | d.New()
+        |}
+        |store c {
+        |  at deploy.yaml | c:
+        |  read j at src/a.go | d.New()
+        |}
+        |channel d {
+        |  at deploy.yaml | d:
+        |}
+        |""".stripMargin
+    assertEquals(
+      check(model, evidence),
+      List(m(3, "a call edge cannot target job `j`"), m(8, "a call edge cannot target job `j`"), m(13, "a read edge cannot target job `j`"))
     )
   }
 
@@ -707,7 +752,7 @@ class ValidatorSuite extends munit.FunSuite {
           4,
           "a write c breaks `rule no read to any store on postgres except from any service on python` (line 24)\n  at src/a.go | c.New() (wiremap/evidence.txt:5)\n  known | the grant is made by the platform team (wiremap/evidence.txt:6)"
         ),
-        m(23, "`any actor on human` selects nothing; only services, stores and channels have `on`"),
+        m(23, "`any actor on human` selects nothing; only services, jobs, stores and channels have `on`"),
         m(26, techShape("Postgres"))
       )
     )
@@ -875,7 +920,7 @@ class ValidatorSuite extends munit.FunSuite {
 
   // Anchors
 
-  test("an anchor's path is relative, uses /, has no empty, . or .. segment, and is not inside wiremap/") {
+  test("an anchor's path uses /, has no empty, . or .. segment, and is not inside wiremap/") {
     val evidence = baseEvidence.replace(
       "  at deploy.yaml | b:\n",
       "  at /deploy.yaml | b:\n  at deploy\\b.yaml | b:\n  at ./deploy.yaml | b:\n  at src//a.go | b:\n  at wiremap/model.txt | b\n"
@@ -883,7 +928,7 @@ class ValidatorSuite extends munit.FunSuite {
     assertEquals(
       check(baseModel, evidence),
       List(
-        e(6, "`/deploy.yaml` is not relative to the repository root\n  at /deploy.yaml | b:"),
+        e(6, "`/deploy.yaml` starts with /, but no directory at or above the repository root holds .git\n  at /deploy.yaml | b:"),
         e(7, "`deploy\\b.yaml` must use / as its separator\n  at deploy\\b.yaml | b:"),
         e(8, "`b` has more than two anchors"),
         e(8, "`./deploy.yaml` has an empty, . or .. segment\n  at ./deploy.yaml | b:"),
@@ -921,5 +966,82 @@ class ValidatorSuite extends munit.FunSuite {
     val link = Files.createTempDirectory("wiremap-test").resolve("repository")
     Files.createSymbolicLink(link, root): Unit
     assertEquals(Wiremap.validate(link).map(_.render), List(e(3, "`lnk/a.go` goes through a symbolic link\n  at lnk/a.go | b.New()")))
+  }
+
+  // A git repository at `git`, holding the files given, with the model of `root` inside it.
+  private def gitRepository(root: String, model: String, evidence: String, files: (String, String)*): java.nio.file.Path = {
+    val git = Files.createTempDirectory("wiremap-test")
+    Files.createDirectory(git.resolve(".git")): Unit
+    Fixture.write(git, s"$root/${Wiremap.ModelFile}", model)
+    Fixture.write(git, s"$root/${Wiremap.EvidenceFile}", evidence)
+    files.foreach((path, content) => Fixture.write(git, path, content))
+    git
+  }
+
+  test("a path that starts with / is relative to the git root, the nearest directory at or above the repository root that holds .git") {
+    val model    = baseModel.replace("data x\n", "data x schema /proto/x.proto#X\n")
+    val evidence = baseEvidence.replace("call b at src/a.go | b.New()", "call b at /shared/client.go | b.New()")
+    val files    = List("services/a/deploy.yaml" -> "a:\nb:\n", "shared/client.go" -> "b.New()\n", "proto/x.proto" -> "message X {}\n")
+    val git      = gitRepository("services/a", model, evidence, files*)
+    assertEquals(Wiremap.validate(git.resolve("services/a")).map(_.render), Nil)
+    // A worktree's .git is a file.
+    Files.delete(git.resolve(".git"))
+    Files.write(git.resolve(".git"), "gitdir: /elsewhere\n".getBytes("UTF-8")): Unit
+    assertEquals(Wiremap.validate(git.resolve("services/a")).map(_.render), Nil)
+    Files.delete(git.resolve(".git"))
+    assertEquals(
+      Wiremap.validate(git.resolve("services/a")).map(_.render),
+      List(
+        m(6, "schema `/proto/x.proto` starts with /, but no directory at or above the repository root holds .git"),
+        e(3, "`/shared/client.go` starts with /, but no directory at or above the repository root holds .git\n  at /shared/client.go | b.New()")
+      )
+    )
+  }
+
+  test("a path from the git root has no empty, . or .. segment, is not inside the model's wiremap/ and goes through no symbolic link") {
+    val evidence = baseEvidence.replace(
+      "  at deploy.yaml | b:\n",
+      "  at //deploy.yaml | b:\n  at /services/../deploy.yaml | b:\n  at /services/a/wiremap/model.txt | b\n  at /lnk/deploy.yaml | b:\n"
+    )
+    val git      = gitRepository("services/a", baseModel, evidence, "services/a/deploy.yaml" -> "a:\nb:\n", "services/a/src/a.go" -> "b.New()\n")
+    Files.createSymbolicLink(git.resolve("lnk"), git.resolve("services/a")): Unit
+    assertEquals(
+      Wiremap.validate(git.resolve("services/a")).map(_.render),
+      List(
+        e(6, "`//deploy.yaml` has an empty, . or .. segment\n  at //deploy.yaml | b:"),
+        e(7, "`/services/../deploy.yaml` has an empty, . or .. segment\n  at /services/../deploy.yaml | b:"),
+        e(8, "`b` has more than two anchors"),
+        e(8, "`/services/a/wiremap/model.txt` is inside the model's wiremap/\n  at /services/a/wiremap/model.txt | b"),
+        e(9, "`b` has more than two anchors"),
+        e(9, "`/lnk/deploy.yaml` goes through a symbolic link\n  at /lnk/deploy.yaml | b:")
+      )
+    )
+  }
+
+  test("in a model of one service of a monorepo, a neighbour is an outside node whose edges are anchored at its own wiring from the git root") {
+    val model    =
+      """service billing
+        |service orders outside {
+        |  call billing : invoice
+        |}
+        |
+        |data invoice
+        |""".stripMargin
+    val evidence =
+      """service billing {
+        |  at deploy.yaml | billing:
+        |}
+        |service orders {
+        |  call billing at /services/orders/main.go | billing.NewClient(cfg.BillingAddr)
+        |}
+        |""".stripMargin
+    val files    = List("services/billing/deploy.yaml" -> "billing:\n", "services/orders/main.go" -> "client := billing.NewClient(cfg.BillingAddr)\n")
+    val git      = gitRepository("services/billing", model, evidence, files*)
+    assertEquals(Wiremap.validate(git.resolve("services/billing")).map(_.render), Nil)
+    Fixture.write(git, "services/orders/main.go", "client := billing.Dial(cfg.BillingAddr)\n")
+    assertEquals(
+      Wiremap.validate(git.resolve("services/billing")).map(_.render),
+      List(e(5, "the snippet does not appear in `/services/orders/main.go`\n  at /services/orders/main.go | billing.NewClient(cfg.BillingAddr)"))
+    )
   }
 }

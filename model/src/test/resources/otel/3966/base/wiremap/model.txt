@@ -11,7 +11,7 @@ service cart on csharp {
 }
 service checkout on go {
   call cart : cart
-  call currency
+  call currency : currency-conversion
   call email : order-confirmation
   call flagd : feature-flag
   call payment : charge
@@ -37,9 +37,9 @@ service frontend on typescript {
   call ad : ad
   call cart : cart
   call checkout : order
-  call currency
+  call currency : currency, currency-conversion
   call product-catalog : product
-  call recommendation
+  call recommendation : recommendation
   call shipping : quote
 }
 service image-provider
@@ -57,7 +57,7 @@ service recommendation on python {
 }
 service shipping on rust {
   call flagd : feature-flag
-  call quote
+  call quote : quote
 }
 store astronomy_db on postgres
 store src/flagd
@@ -68,17 +68,20 @@ actor operator {
 }
 actor user {
   call flagd via frontend-proxy : feature-flag
-  call frontend via frontend-proxy : ad, cart, order, product, quote
-  call image-provider via frontend-proxy
+  call frontend via frontend-proxy : ad, cart, currency, order, product, quote
+  call image-provider via frontend-proxy : product
 }
 
 data ad schema pb/demo.proto
 data cart schema pb/demo.proto#Cart
 data charge schema pb/demo.proto sensitive payment
+data currency schema pb/demo.proto
+data currency-conversion schema pb/demo.proto#CurrencyConversionRequest
 data feature-flag
 data order schema pb/demo.proto#OrderResult sensitive payment
 data order-confirmation schema pb/demo.proto sensitive pii
 data order-item schema pb/demo.proto#OrderItem
 data product schema pb/demo.proto#Product
 data quote schema pb/demo.proto sensitive pii
+data recommendation schema pb/demo.proto
 data shipping schema src/postgresql/init.sql#shipping sensitive pii

@@ -4,7 +4,7 @@
 
 Add the line your agent proposed after the first model to your `AGENTS.md` (or `CLAUDE.md`), and it updates the model with every change to the architecture:
 
-> A change to the architecture (a service, store, channel or external system, a call or connection between them, the data they exchange) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`.
+> A change to the architecture (a service, job, store, channel or external system, a call or connection between them, the data they exchange) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`.
 
 ## See what a change does
 

@@ -257,6 +257,13 @@ class MainSuite extends munit.FunSuite {
     assert(read(cwd, "wiremap.html").contains("orders-db"))
   }
 
+  test("view names the boundary around a model's own nodes after the repository's folder") {
+    val root = repository(model = model + "external pay outside\n")
+    val cwd  = Files.createTempDirectory("wiremap-cli-test")
+    assertEquals(run(cwd, "view", "--root", root.toString, "--no-open").code, 0)
+    assert(read(cwd, "wiremap.html").contains(s""""boundary":{"name":"${root.getFileName}""""))
+  }
+
   test("view with a base writes the change page to --out, the same bytes every time, and --no-open keeps it closed") {
     val base  = repository()
     val head  = repository(model = headModel)

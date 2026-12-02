@@ -5,6 +5,9 @@ service orders on go {
 service web on typescript {
   call orders : card, customer, order
 }
+job sales-report on sql {
+  read orders-db : order
+}
 store orders-db on postgres
 external payment-provider outside
 actor user {

@@ -13,6 +13,9 @@ service shipping on java {
 service web on typescript {
   call orders : card, customer, order
 }
+job sales-report on sql {
+  read orders-db : order
+}
 store orders-db on postgres
 channel order-placed on kafka
 external carrier outside
