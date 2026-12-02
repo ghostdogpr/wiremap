@@ -826,12 +826,19 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
     def varOf(e: Int): Int = shared.getOrElse(lane(e), e)
 
     val constraints                                           = mutable.ArrayBuffer.empty[Separation.Constraint]
+    // A group's name sits at the start of its region, where it is drawn, rather than where it would like to be: a name free to stay put
+    // would hold its region open as its members move away.
+    def nameOf(i: Int): Option[Int]                           = arr.elements(i).item match {
+      case Item.Name(a) => Some(a)
+      case _            => None
+    }
+    def size(i: Int): Double                                  = arr.elements(i).across.hi - arr.elements(i).across.lo
     def low(e: Entry): (Int, Double)                          = e match {
-      case Entry.Leaf(i)     => (varOf(i), arr.elements(i).across.lo)
+      case Entry.Leaf(i)     => nameOf(i).fold((varOf(i), arr.elements(i).across.lo))(a => (lo(a), orderPad))
       case Entry.Block(a, _) => (lo(a), 0.0)
     }
     def high(e: Entry): (Int, Double)                         = e match {
-      case Entry.Leaf(i)     => (varOf(i), arr.elements(i).across.hi)
+      case Entry.Leaf(i)     => nameOf(i).fold((varOf(i), arr.elements(i).across.hi))(a => (lo(a), orderPad + size(i)))
       case Entry.Block(a, _) => (hi(a), 0.0)
     }
     def marginOf(e: Entry): Double                            = e match {
@@ -845,12 +852,17 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
         constraints += Separation.Constraint(av, bv, ae - be + marginOf(a) + marginOf(b))
       }
       parent.foreach { p =>
-        entries.foreach { e =>
-          val (lv, le) = low(e)
-          val (hv, he) = high(e)
-          constraints += Separation.Constraint(lo(p), lv, orderPad - le)
-          constraints += Separation.Constraint(hv, hi(p), he + orderPad)
-        }
+        entries
+          .filterNot {
+            case Entry.Leaf(i) => nameOf(i).isDefined
+            case _             => false
+          }
+          .foreach { e =>
+            val (lv, le) = low(e)
+            val (hv, he) = high(e)
+            constraints += Separation.Constraint(lo(p), lv, orderPad - le)
+            constraints += Separation.Constraint(hv, hi(p), he + orderPad)
+          }
       }
       entries.foreach {
         case Entry.Block(a, c) => emit(c, Some(a))
@@ -866,7 +878,7 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
         entries.headOption.foreach(e => constraints += Separation.Constraint(left, low(e)._1, -low(e)._2))
         entries.lastOption.foreach(e => constraints += Separation.Constraint(high(e)._1, right, high(e)._2))
       }
-      (0 until areas).foreach(a => constraints += Separation.Constraint(lo(a), hi(a), 2 * orderPad))
+      (0 until areas).foreach(a => constraints += Separation.Constraint(lo(a), hi(a), 2 * orderPad + arr.names.lift(a).fold(0.0)(size)))
     }
     build()
     var circular                                              = Separation.circular(vars, constraints.toSeq)
@@ -931,7 +943,10 @@ final private[viewer] class Builder(g: Graph, mode: Mode, apart: (NodeId, EdgeKi
       }
       x = Separation.solve(variables(withAreas(desired)), constraints.toSeq)
     }
-    Coordinates((0 until m).map(e => x(varOf(e))), (0 until areas).map(a => x(lo(a))), (0 until areas).map(a => x(hi(a))), x(right) - x(left))
+    val placed                                                                  = (0 until m).map { e =>
+      nameOf(e).fold(x(varOf(e)))(a => x(lo(a)) + orderPad - arr.elements(e).across.lo)
+    }
+    Coordinates(placed, (0 until areas).map(a => x(lo(a))), (0 until areas).map(a => x(hi(a))), x(right) - x(left))
   }
 
   // Where each lane of slots should run: at the mean of its slots as first placed, or level with one of its edges' ends, whichever makes

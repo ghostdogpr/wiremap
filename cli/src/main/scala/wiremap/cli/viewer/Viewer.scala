@@ -57,12 +57,14 @@ object Viewer {
     )
   }
 
-  // A model with no groups and an outside node has a boundary around its own nodes, actors aside, laid out as a group named `folder`.
-  private def boundary(model: Model, folder: Option[String]): Option[Group] =
-    folder.filter(_ => model.groups.isEmpty && model.nodes.exists(_.presence == Presence.Outside)).map { name =>
-      val own = model.nodes.filter(n => n.presence != Presence.Outside && n.kind != NodeKind.Actor).map(n => Member(n.id, Nil, 0))
-      Group(GroupId(name), own, Nil, Nil, Nil, 0)
-    }
+  // A model with no groups and an outside node has a boundary around its own nodes, actors aside, laid out as a group named `folder`, when
+  // it has two or more of them: a box around one node says nothing.
+  private def boundary(model: Model, folder: Option[String]): Option[Group] = {
+    val own = model.nodes.filter(n => n.presence != Presence.Outside && n.kind != NodeKind.Actor).map(n => Member(n.id, Nil, 0))
+    folder
+      .filter(_ => model.groups.isEmpty && model.nodes.exists(_.presence == Presence.Outside) && own.size >= 2)
+      .map(name => Group(GroupId(name), own, Nil, Nil, Nil, 0))
+  }
 
   // The layout of `model`, with the region of its boundary, if it has one, apart from the regions of its groups.
   private def laidOut(model: Model, folder: Option[String], mode: Mode, apart: (NodeId, EdgeKind, NodeId) => Int): (Layout, Option[Region]) =

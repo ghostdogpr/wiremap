@@ -1,5 +1,5 @@
 service accounting on csharp {
-  write astronomy_db : order, order-item, shipping
+  write astronomy_db : order
   consume orders : order
 }
 service ad on java {
@@ -80,8 +80,6 @@ data currency-conversion schema pb/demo.proto#CurrencyConversionRequest
 data feature-flag
 data order schema pb/demo.proto#OrderResult sensitive payment
 data order-confirmation schema pb/demo.proto sensitive pii
-data order-item schema pb/demo.proto#OrderItem
 data product schema pb/demo.proto#Product
 data quote schema pb/demo.proto sensitive pii
 data recommendation schema pb/demo.proto
-data shipping schema src/postgresql/init.sql#shipping sensitive pii

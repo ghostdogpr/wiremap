@@ -42,7 +42,7 @@ With `--link`, the report ends with a line `[Open in the viewer](<link>)`, which
 
 `view` writes the viewer page, a self-contained HTML file, and prints its path. With `--base <dir>`, the page also shows the change from the model at `<dir>`, which may have no `wiremap/`, as for `report`. The page goes to `--out`, or `wiremap.html` in the current directory. Only the files need to parse.
 
-When the model has no groups and at least one outside node, the Map draws a boundary around the nodes that aren't outside, actors aside, named after the directory `--root` names. The boundary is not part of the model: no other tab, and no report, shows it.
+When the model has no groups, at least one outside node and at least two nodes that aren't outside, actors aside, the Map draws a boundary around those nodes, named after the directory `--root` names. The boundary is not part of the model: no other tab, and no report, shows it.
 
 `view` then opens the page in the default browser, through `xdg-open`, `open` or `start`, except with `--no-open` or when the `CI` environment variable is set. If the browser can't be opened, the path printed is all there is, and the exit status is still 0.
 

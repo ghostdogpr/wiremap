@@ -390,24 +390,27 @@ class ViewerSuite extends munit.FunSuite {
     assertEquals((shape.in, shape.out), (Point(-shape.halfWidth + 8, 0), Point(shape.halfWidth, 0)))
   }
 
+  // The centre of a node in a layout of a page's data.
+  private def at(json: String, id: String, key: String): (Double, Double) = {
+    val m = s""""id":"$id",.*?"$key":\\{"x":([-\\d.]+),"y":([-\\d.]+)""".r.findFirstMatchIn(json)
+    m.fold(fail(s"$id has no $key position"))(m => (m.group(1).toDouble, m.group(2).toDouble))
+  }
+
+  // The box of the boundary's region in a layout of a page's data.
+  private def frame(json: String, key: String): List[Double] =
+    s""""boundary":\\{.*?"$key":\\{"box":\\[([^\\]]*)\\]""".r
+      .findFirstMatchIn(json)
+      .fold(fail(s"no boundary in $key"))(_.group(1).split(",").toList.map(_.toDouble))
+
   test("with no group and an outside node, the Map frames the repository's own nodes, actors aside, in a boundary named after its folder") {
-    val text                                          = "service api {\n  call auth\n  write db\n}\nservice auth outside\nstore db\nactor user {\n  call api\n}\n"
-    val model                                         = Models.model(text)
-    val json                                          = data(Viewer.page(model, Models.evidence(""), folder = Some("shop")))
-    // The centre of a node in a layout, and the box of the boundary's region in it.
-    def at(id: String, key: String): (Double, Double) = {
-      val m = s""""id":"$id",.*?"$key":\\{"x":([-\\d.]+),"y":([-\\d.]+)""".r.findFirstMatchIn(json)
-      m.fold(fail(s"$id has no $key position"))(m => (m.group(1).toDouble, m.group(2).toDouble))
-    }
-    def frame(key: String): List[Double]              =
-      s""""boundary":\\{.*?"$key":\\{"box":\\[([^\\]]*)\\]""".r
-        .findFirstMatchIn(json)
-        .fold(fail(s"no boundary in $key"))(_.group(1).split(",").toList.map(_.toDouble))
+    val text    = "service api {\n  call auth\n  write db\n}\nservice auth outside\nstore db\nactor user {\n  call api\n}\n"
+    val model   = Models.model(text)
+    val json    = data(Viewer.page(model, Models.evidence(""), folder = Some("shop")))
     assert(json.contains(""""boundary":{"name":"shop","h":{"box":"""), json)
     List("h", "v").foreach { key =>
-      frame(key) match {
+      frame(json, key) match {
         case List(left, top, width, height) =>
-          def inside(id: String): Boolean = { val (x, y) = at(id, key); x > left && x < left + width && y > top && y < top + height }
+          def inside(id: String): Boolean = { val (x, y) = at(json, id, key); x > left && x < left + width && y > top && y < top + height }
           assert(inside("api") && inside("db"), key)
           assert(!inside("auth") && !inside("user"), key)
         case box                            => fail(s"the boundary's box in $key is $box")
@@ -419,12 +422,36 @@ class ViewerSuite extends munit.FunSuite {
     // A change carries it in the Change tab's layouts too.
     assert(data(Viewer.page(model, Models.evidence(""), Some(model), Some("shop"))).contains(""""hc":{"box":"""))
     // Without a folder, with a group or with no outside node, there is none, and the data is what it was.
-    val grouped                                       = Models.model(text + "group core {\n  member api\n}\n")
-    val own                                           = Models.model(text.replace(" outside", ""))
+    val grouped = Models.model(text + "group core {\n  member api\n}\n")
+    val own     = Models.model(text.replace(" outside", ""))
     assert(!data(Viewer.page(grouped, Models.evidence(""), folder = Some("shop"))).contains("boundary"))
     assert(!data(Viewer.page(own, Models.evidence(""), folder = Some("shop"))).contains("boundary"))
     assertEquals(data(Viewer.page(own, Models.evidence(""), folder = Some("shop"))), data(Viewer.page(own, Models.evidence(""))))
     assert(!data(Viewer.page(model, Models.evidence(""))).contains("boundary"))
+  }
+
+  test("the boundary needs two of the repository's own nodes, actors aside, and fits them however many outside nodes share their layers") {
+    val outside = (1 to 20).map(i => if (i % 3 == 0) s"store s$i outside\n" else s"external e$i outside\n").mkString
+    val acts    = (1 to 20).map(i => if (i % 3 == 0) s"  read s$i\n" else s"  call e$i\n").mkString
+    // One own service: no boundary, and the data is what it is without a folder.
+    val one     = Models.model(s"service plausible {\n$acts}\nactor user {\n  call plausible\n}\n$outside")
+    assert(!data(Viewer.page(one, Models.evidence(""), folder = Some("shop"))).contains("boundary"))
+    assertEquals(data(Viewer.page(one, Models.evidence(""), folder = Some("shop"))), data(Viewer.page(one, Models.evidence(""))))
+    // A service and its store, called by an actor with every outside node, so that they share a tall layer with them.
+    val two     = Models.model(s"actor user {\n$acts  call api\n}\nservice api {\n  write db\n}\nstore db\n$outside")
+    val json    = data(Viewer.page(two, Models.evidence(""), folder = Some("shop")))
+    List("h", "v").foreach { key =>
+      frame(json, key) match {
+        case List(left, top, width, height) =>
+          val own            = List("api", "db").map(at(json, _, key))
+          own.foreach((x, y) => assert(x > left && x < left + width && y > top && y < top + height, s"$key: $x, $y"))
+          // Across the layers, the box is no larger than its nodes, its name and the padding around them.
+          val (spread, size) =
+            if (key == "h") (own.map(_._2).max - own.map(_._2).min, height) else (own.map(_._1).max - own.map(_._1).min, width)
+          assert(size - spread <= 160, s"$key: the box is $size across for nodes $spread apart")
+        case box                            => fail(s"the boundary's box in $key is $box")
+      }
+    }
   }
 
   test("a node's tech anchors are those that repeat its tech") {

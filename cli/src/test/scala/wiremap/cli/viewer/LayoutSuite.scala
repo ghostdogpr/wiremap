@@ -222,6 +222,45 @@ class LayoutSuite extends munit.FunSuite {
     }
   }
 
+  // Own nodes beside many outside ones: two services, one calling the other, and a service and its store, called with the outside nodes by
+  // an actor, so that they share a tall layer with them.
+  private val crowded = {
+    val outside = (1 to 20).map(i => if (i % 3 == 0) s"store s$i outside\n" else s"external e$i outside\n").mkString
+    val acts    = (1 to 20).map(i => if (i % 3 == 0) s"  read s$i\n" else s"  call e$i\n").mkString
+    List(
+      "two services" -> s"service api {\n$acts  call worker\n}\nservice worker {\n  call e1\n}\n${outside}group own {\n  member api\n  member worker\n}\n",
+      "a tall layer" -> s"actor user {\n$acts  call api\n}\nservice api {\n  write db\n}\nstore db\n${outside}group own {\n  member api\n  member db\n}\n"
+    )
+  }
+
+  test("a group's region fits its members and its name, however crowded the layers beside them are") {
+    for {
+      (name, text) <- crowded
+      mode         <- Mode.values
+    } {
+      val layout  = Layout.compute(Models.model(text), mode)
+      assertEquals(violations(layout), Nil, s"$name $mode")
+      val region  = layout.regions.find(_.group.value == "own").getOrElse(fail(s"$name $mode: no region"))
+      val members = layout.nodes.filter(n => region.nodes.contains(n.id)).map(_.box)
+      // Across the layers, each side is the group's padding away from what it holds, and its name is next to the nearest member.
+      val hull    = members.foldLeft(region.name)(_.union(_))
+      val sides   =
+        if (mode == Mode.Wide) List(hull.top - region.box.top, region.box.bottom - hull.bottom)
+        else List(hull.left - region.box.left, region.box.right - hull.right)
+      sides.foreach(d => assertEqualsDouble(d, if (mode == Mode.Wide) 18.0 else 10.0, 0.5, s"$name $mode: ${region.box} around $hull"))
+      val apart   = members.map { b =>
+        if (mode == Mode.Wide) (b.top - region.name.bottom).max(region.name.top - b.bottom)
+        else (b.left - region.name.right).max(region.name.left - b.right)
+      }.min
+      assert(apart <= 40, s"$name $mode: ${region.name} is $apart from its nearest member")
+      // Along them, it reaches no further than the bands of its first and last layers.
+      val ends    =
+        if (mode == Mode.Wide) List(hull.left - region.box.left, region.box.right - hull.right)
+        else List(hull.top - region.box.top, region.box.bottom - hull.bottom)
+      ends.foreach(d => assert(d >= 0 && d <= 40, s"$name $mode: ${region.box} around $hull"))
+    }
+  }
+
   test("every node, edge and group region of a model is laid out") {
     val model  = Models.model(Models.tangled)
     val layout = Layout.compute(model, Mode.Wide)
