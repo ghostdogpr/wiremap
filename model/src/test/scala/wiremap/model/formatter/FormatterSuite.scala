@@ -7,10 +7,10 @@ class FormatterSuite extends munit.FunSuite {
     """# The shop.
       |service checkout {
       |  # Pays first.
-      |  call api.pay.example.com : card
-      |  call fraud-check planned via gateway : order
-      |  write orders-db : order
-      |  publish order-placed : order
+      |  call api.pay.example.com
+      |  call fraud-check planned via gateway
+      |  write orders-db
+      |  publish order-placed
       |  # Nothing else.
       |}
       |service fraud-check as FraudCheck on go planned
@@ -27,11 +27,7 @@ class FormatterSuite extends munit.FunSuite {
       |  call checkout via ingress-nginx
       |}
       |
-      |# Cards.
-      |data card sensitive payment
-      |data invoice schema api/billing.yaml#Invoice sensitive pii from card, order
-      |data order schema proto/order.proto
-      |
+      |# The teams.
       |group orders {
       |  member checkout
       |  member orders-db
@@ -44,7 +40,7 @@ class FormatterSuite extends munit.FunSuite {
       |  # Empty for now.
       |}
       |
-      |rule no call, publish from any service, group orders to orders-db carrying any pii, order except from checkout to orders-db except to idle
+      |rule no call, publish from any service, group orders to orders-db except from checkout to orders-db except to idle
       |rule no edge from user to any store
       |rule no edge to any store on postgres except from any service on scala
       |rule no read to orders-db except from group orders
@@ -83,7 +79,7 @@ class FormatterSuite extends munit.FunSuite {
   }
 
   test("formatting twice changes nothing") {
-    val messy         = "service b {\n  call  a:x\n}\n\n\nservice a\ndata x\n# end\n"
+    val messy         = "service b {\n  call  a   via  x\n}\n\n\nservice a\nrule  no  edge\n# end\n"
     assertEquals(model(model(messy)), model(messy))
     val messyEvidence = "store b {\n}\nservice a {\n  call b   at x.go   |   y\n  at d.yaml | a:\n}"
     assertEquals(evidence(evidence(messyEvidence)), evidence(messyEvidence))
@@ -110,12 +106,11 @@ class FormatterSuite extends munit.FunSuite {
         |  group h
         |  member b
         |}
-        |data x from z, a
         |actor user
         |store b
         |service Z {
         |  write b
-        |  call a : y, x
+        |  call a
         |}
         |job n {
         |  read b
@@ -125,7 +120,7 @@ class FormatterSuite extends munit.FunSuite {
         |""".stripMargin
     val sorted =
       """service Z {
-        |  call a : x, y
+        |  call a
         |  write b
         |}
         |service a
@@ -134,8 +129,6 @@ class FormatterSuite extends munit.FunSuite {
         |}
         |store b
         |actor user
-        |
-        |data x from a, z
         |
         |group g {
         |  member b

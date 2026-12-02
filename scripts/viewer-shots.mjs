@@ -4,9 +4,7 @@
 //
 // Writes <name>-desktop-{dark,light}.png, <name>-desktop-select-{dark,light}.png, <name>-phone-{375,390}-{dark,light}.png and
 // <name>-phone-390-select-light.png, the phone shots of the whole page, and <name>-desktop-zoom-dark.png after a zoom and a drag that
-// must pan without selecting anything. When the page has data, it also writes the Data tab: <name>-desktop-data-dark.png after a click on
-// a data tag of the map's panel, which must open the tab on that entry, and <name>-desktop-data-light.png, <name>-phone-390-data-dark.png
-// and <name>-phone-375-data-light.png. When the page has a base, it writes the Change tab at the end of its animation
+// must pan without selecting anything. When the page has a base, it writes the Change tab at the end of its animation
 // (<name>-desktop-change-{dark,light}.png, <name>-phone-390-change-{dark,light}.png), at its start (<name>-desktop-change-before-dark.png)
 // and halfway (<name>-desktop-change-mid-dark.png). When an edge breaks a rule, it writes <name>-desktop-rule-{dark,light}.png and
 // <name>-phone-390-rule-light.png after a click on the warning sign of the first such edge, which must select the node the map selects
@@ -88,7 +86,7 @@ const AUDIT = `(() => {
   const inside = (r, x, y, pad) => x > r.left - pad && x < r.right + pad && y > r.top - pad && y < r.bottom + pad;
   const hit = (r, o, pad) => r.left - pad < o.right && o.left - pad < r.right && r.top - pad < o.bottom && o.top - pad < r.bottom;
   const holds = (outer, inner) => inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
-  const groups = [...svg.querySelectorAll('.group')].map(g => ({ id: g.dataset.id, box: g.querySelector('.gbox').getBoundingClientRect(),
+  const groups = [...svg.querySelectorAll('.group:not(.boundary)')].map(g => ({ id: g.dataset.id, box: g.querySelector('.gbox').getBoundingClientRect(),
     name: g.querySelector('.gname').getBoundingClientRect(), nodes: WM.D.groups.find(x => x.id === g.dataset.id).nodes }));
   const problems = [];
   for (const g of groups) {
@@ -97,7 +95,7 @@ const AUDIT = `(() => {
     for (const b of nodes) if ([b.shape, ...b.plates].some(r => hit(g.name, r, 3))) problems.push('group name ' + g.id + ' / ' + b.id);
   }
   for (const eg of [...svg.querySelectorAll('.edge')].filter(shown)) {
-    const e = WM.D.edges.find(x => x.id === eg.dataset.id), line = eg.querySelector('.line'), L = line.getTotalLength();
+    const e = [...WM.D.edges, ...(WM.D.bundles || []).flatMap(b => b.edges)].find(x => x.id === eg.dataset.id), line = eg.querySelector('.line'), L = line.getTotalLength();
     const pad = (eg.classList.contains('pipe') ? 6 : 1.5) * k, pts = [];
     for (let s = 0; s <= L; s += 1.5) { const p = line.getPointAtLength(s); pts.push([s, new DOMPoint(p.x, p.y).matrixTransform(ctm)]); }
     for (const g of groups) if (pts.some(([, q]) => inside(g.name, q.x, q.y, pad))) problems.push(e.id + ' crosses the name of group ' + g.id);
@@ -133,15 +131,12 @@ const busiest = `(() => { const live = x => !x || x.ch !== "del", c = new Map();
 
 const D = [1440, 900];
 const html = readFileSync(resolve(pageArg), "utf8");
-// The page has a Data tab when the head declares a data entry or one of its edges carries one, as the page decides it.
 const pageData = (() => {
   const m = /const EMBEDDED = (.*?);\r?\nconst LINK/s.exec(html);
   if (!m) throw new Error(`${pageArg} is not an exported viewer page: its data is missing`);
   return JSON.parse(m[1]);
 })();
-const live = x => !x || x.ch !== "del", nodeOf = new Map(pageData.nodes.map(n => [n.id, n]));
-const hasData = pageData.data.some(live) ||
-  pageData.edges.some(e => live(e) && live(nodeOf.get(e.src)) && live(nodeOf.get(e.tgt)) && e.data.length > 0);
+const live = x => !x || x.ch !== "del";
 const hasChange = !!pageData.change;
 const hasBroken = pageData.edges.some(e => live(e) && e.breaks.length > 0);
 const shots = [
@@ -154,12 +149,6 @@ const shots = [
   ["phone-390-dark", [390, 844], "dark"],
   ["phone-375-light", [375, 812], "light"],
   ["phone-390-select-light", [390, 844], "light", "select"],
-  ...(hasData ? [
-    ["desktop-data-dark", D, "dark", "datalink"],
-    ["desktop-data-light", D, "light", "data"],
-    ["phone-390-data-dark", [390, 844], "dark", "data"],
-    ["phone-375-data-light", [375, 812], "light", "data"],
-  ] : []),
   ...(hasChange ? [
     ["desktop-change-dark", D, "dark", "change"],
     ["desktop-change-light", D, "light", "change"],
@@ -189,29 +178,13 @@ for (const [tag, [w, h], theme, action] of shots) {
     await b.send("Emulation.setTouchEmulationEnabled", { enabled: phone, maxTouchPoints: phone ? 5 : 1 });
     await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "no-preference" },
       ...(phone ? [{ name: "hover", value: "none" }, { name: "pointer", value: "coarse" }] : [])] });
-    const tab = /^change/.test(action || "") ? "change" : action === "data" ? "data" : "map";
+    const tab = /^change/.test(action || "") ? "change" : "map";
     await b.send("Page.navigate", { url: page + (embed ? `?embed&theme=${theme}` : "") + "#" + tab });
     for (let i = 0; i < 100; i++) { if (await b.evaluate("document.readyState === 'complete' && !!window.WM").catch(() => false)) break; await sleep(100); }
     await b.evaluate("document.fonts.ready.then(() => true)");
     await sleep(300);
     if (action === "select") await b.evaluate(`(() => { const id = ${busiest}; if (id !== null) WM.view.clickNode(WM.N.get(id)); scrollTo(0, 0); return id; })()`);
     const tabProblems = [];
-    // A real click on the map panel's first data tag, which must open the Data tab on that entry.
-    if (action === "datalink") {
-      const at = await b.evaluate("(() => { const t = document.querySelector('#panel a.dtag'); if (!t) return null; t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, t.textContent]; })()");
-      if (!at) { // no tag on the map's panel to click: open the tab by its link instead
-        console.log(`${name}-${tag}: the map's panel has no data tag, so the tab is opened by its link`);
-        await b.evaluate("location.hash = '#data', true");
-        await sleep(300);
-      } else {
-        await b.send("Input.dispatchMouseEvent", { type: "mousePressed", x: at[0], y: at[1], button: "left", buttons: 1, clickCount: 1 });
-        await b.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at[0], y: at[1], button: "left", buttons: 0, clickCount: 1 });
-        await b.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 }); // off the panel, so that the shot shows no hover
-        await sleep(300);
-        const [hash, picked] = await b.evaluate("[location.hash, WM.view === WM.views.data && WM.view.id]");
-        if (hash !== "#data/" + encodeURIComponent(at[2]) || picked !== at[2]) tabProblems.push(`the data tag ${at[2]} opened ${hash} on ${picked}`);
-      }
-    }
     // A real click on the warning sign of the first edge that breaks a rule, which must select the node the map selects for the edge.
     if (action === "rule") {
       const at = await b.evaluate(`(() => { const e = WM.D.edges.find(x => x.ch !== "del" && x.breaks.length), m = document.querySelector('.edge[data-id="' + CSS.escape(e.id) + '"] .warnmark');

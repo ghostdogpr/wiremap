@@ -6,10 +6,9 @@ package validator
   */
 final private[model] class Rules(model: Model) {
 
-  val nodes: Map[NodeId, Node]     = model.nodes.distinctBy(_.id).map(n => n.id -> n).toMap
-  val groups: Map[GroupId, Group]  = model.groups.distinctBy(_.id).map(g => g.id -> g).toMap
-  val data: Map[DataId, DataEntry] = model.data.distinctBy(_.id).map(d => d.id -> d).toMap
-  val edges: List[(Node, Edge)]    = model.nodes.flatMap(n => n.edges.map(e => (n, e)))
+  val nodes: Map[NodeId, Node]    = model.nodes.distinctBy(_.id).map(n => n.id -> n).toMap
+  val groups: Map[GroupId, Group] = model.groups.distinctBy(_.id).map(g => g.id -> g).toMap
+  val edges: List[(Node, Edge)]   = model.nodes.flatMap(n => n.edges.map(e => (n, e)))
 
   // A group's nodes include those of every group inside it, at any depth.
   val groupNodes: Map[GroupId, Set[NodeId]] =
@@ -30,11 +29,6 @@ final private[model] class Rules(model: Model) {
 
   private def selectsAny(selectors: List[NodeSelector], id: NodeId): Boolean = selectors.exists(selects(_, id))
 
-  private def carries(selector: DataSelector, edge: Edge): Boolean = selector match {
-    case DataSelector.Id(id)         => edge.data.contains(id)
-    case DataSelector.OfLevel(level) => edge.data.exists(d => data.get(d).exists(_.sensitivity.contains(level)))
-  }
-
   private def breaks(rule: Rule, source: Node, edge: Edge): Boolean = {
     val kind     = rule.kinds match {
       case RuleKinds.AnyEdge     => true
@@ -47,7 +41,6 @@ final private[model] class Rules(model: Model) {
     kind &&
       rule.from.forall(selectsAny(_, source.id)) &&
       rule.to.forall(selectsAny(_, edge.target)) &&
-      rule.carrying.forall(_.exists(carries(_, edge))) &&
       !excepted
   }
 }

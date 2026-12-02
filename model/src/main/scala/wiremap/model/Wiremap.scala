@@ -27,16 +27,14 @@ object Wiremap {
   def parseModel(text: String): Either[List[Problem], Model] =
     Lexer.parse(ModelFile, text, Parser.modelTop).map { (elements, trailing) =>
       val nodes  = List.newBuilder[Node]
-      val data   = List.newBuilder[DataEntry]
       val groups = List.newBuilder[Group]
       val rules  = List.newBuilder[Rule]
       elements.foreach {
-        case n: Node      => nodes += n
-        case d: DataEntry => data += d
-        case g: Group     => groups += g
-        case r: Rule      => rules += r
+        case n: Node  => nodes += n
+        case g: Group => groups += g
+        case r: Rule  => rules += r
       }
-      Model(nodes.result(), data.result(), groups.result(), rules.result(), trailing)
+      Model(nodes.result(), groups.result(), rules.result(), trailing)
     }
 
   def parseEvidence(text: String): Either[List[Problem], Evidence] =

@@ -1,18 +1,18 @@
 service accountingservice as AccountingService on go {
-  consume orders : order
+  consume orders
 }
 service adservice as AdService on java
 service cartservice as CartService on csharp {
-  write redis-cart : cart
+  write redis-cart
 }
 service checkoutservice as CheckoutService on go {
-  call cartservice : cart
-  call currencyservice : money
-  call emailservice : order-confirmation
-  call paymentservice : charge
-  call productcatalogservice : product
-  call shippingservice : order, quote
-  publish orders : order
+  call cartservice
+  call currencyservice
+  call emailservice
+  call paymentservice
+  call productcatalogservice
+  call shippingservice
+  publish orders
 }
 service currencyservice as CurrencyService on cpp
 service emailservice as EmailService on ruby
@@ -20,28 +20,28 @@ service featureflagservice as FeatureFlagService on elixir {
   write ffs
 }
 service frauddetectionservice as FraudDetectionService on kotlin {
-  consume orders : order
+  consume orders
 }
 service frontend on typescript {
-  call adservice : ad
-  call cartservice : cart
-  call checkoutservice : order
-  call currencyservice : currency, money
-  call productcatalogservice : product
-  call recommendationservice : recommendation
-  call shippingservice : quote
+  call adservice
+  call cartservice
+  call checkoutservice
+  call currencyservice
+  call productcatalogservice
+  call recommendationservice
+  call shippingservice
 }
 service paymentservice as PaymentService on javascript
 service productcatalogservice as ProductCatalogService on go {
-  call featureflagservice : feature-flag
+  call featureflagservice
 }
 service quoteservice as QuoteService on php
 service recommendationservice as RecommendationService on python {
-  call featureflagservice : feature-flag
-  call productcatalogservice : product
+  call featureflagservice
+  call productcatalogservice
 }
 service shippingservice as ShippingService on rust {
-  call quoteservice : quote
+  call quoteservice
 }
 store ffs on postgres
 store redis-cart on redis
@@ -50,17 +50,5 @@ actor operator {
   call featureflagservice via frontendproxy
 }
 actor user {
-  call frontend via frontendproxy : ad, cart, currency, order, product, quote
+  call frontend via frontendproxy
 }
-
-data ad schema pb/demo.proto
-data cart schema pb/demo.proto#Cart
-data charge schema pb/demo.proto sensitive payment
-data currency schema pb/demo.proto
-data feature-flag schema pb/demo.proto
-data money schema pb/demo.proto#Money
-data order schema pb/demo.proto#OrderResult sensitive payment
-data order-confirmation schema pb/demo.proto sensitive pii
-data product schema pb/demo.proto#Product
-data quote schema pb/demo.proto sensitive pii
-data recommendation schema pb/demo.proto

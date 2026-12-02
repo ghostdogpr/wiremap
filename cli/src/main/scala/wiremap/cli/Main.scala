@@ -220,7 +220,7 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
   // isn't taken for a missing one.
   private def loadBase(dir: String): Either[Int, (Model, Evidence)] =
     directory(dir).flatMap { path =>
-      if (Files.notExists(path.resolve("wiremap"), LinkOption.NOFOLLOW_LINKS)) Right((Model(Nil, Nil, Nil, Nil, Nil), Evidence(Nil, Nil, Nil)))
+      if (Files.notExists(path.resolve("wiremap"), LinkOption.NOFOLLOW_LINKS)) Right((Model(Nil, Nil, Nil, Nil), Evidence(Nil, Nil, Nil)))
       else parse(dir, path)
     }
 

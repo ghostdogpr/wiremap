@@ -21,11 +21,6 @@ private[model] object Reporter {
       "Removed" -> diff.edges.removed.map(e => Item(edgeLine(e), before.edge(e))),
       "Changed" -> diff.edges.changed.map(c => Item(edgeLine(c.head), edgeChanges(c.base.edge, c.head.edge) ++ after.edge(c.head)))
     ).filter(_._2.nonEmpty).flatMap((title, items) => List(List(s"### $title"), listed(items)))
-    val data   = flat(
-      diff.data.added.map(d => Item(Formatter.dataLine(d), Nil)),
-      diff.data.removed.map(d => Item(Formatter.dataLine(d), Nil)),
-      diff.data.changed.map(c => Item(Formatter.dataLine(c.head), dataChanges(c.base, c.head)))
-    )
     val groups = flat(
       diff.groups.added.map(g => Item(groupLine(g), groupItems(g) ++ after.group(g.id))),
       diff.groups.removed.map(g => Item(groupLine(g), groupItems(g) ++ before.group(g.id))),
@@ -41,7 +36,6 @@ private[model] object Reporter {
     val counts   = List(
       changes(diff.nodes, "node", "nodes"),
       changes(diff.edges, "edge", "edges"),
-      changes(diff.data, "data entry", "data entries"),
       changes(diff.groups, "group", "groups"),
       changes(Changes(diff.rules.added, diff.rules.removed, Nil), "rule", "rules")
     ).filter(_.nonEmpty).map(_.mkString(", "))
@@ -51,7 +45,7 @@ private[model] object Reporter {
       else if (anchors.nonEmpty) s"No architecture change. Anchors moved on $movedOn."
       else "No architecture change."
     val sections =
-      List("Nodes" -> nodes, "Edges" -> edges, "Data" -> data, "Groups" -> groups, "Rules" -> rules, "Anchors moved" -> List(listed(anchors)))
+      List("Nodes" -> nodes, "Edges" -> edges, "Groups" -> groups, "Rules" -> rules, "Anchors moved" -> List(listed(anchors)))
         .filter(_._2.exists(_.nonEmpty))
         .flatMap((title, blocks) => List(s"## $title") :: blocks)
     (List("# Architecture change") :: List(summary) :: sections).map(_.mkString("\n")).mkString("", "\n\n", "\n")
@@ -121,20 +115,10 @@ private[model] object Reporter {
   private def edgeChanges(base: Edge, head: Edge): List[String] =
     List(
       change("presence", Some(edgePresence(base)), Some(edgePresence(head))),
-      change("via", base.via, head.via),
-      listChange("data", base.data.map(_.value), head.data.map(_.value))
+      change("via", base.via, head.via)
     ).flatten
 
   private def edgePresence(e: Edge): String = if (e.planned) "planned" else "built"
-
-  private def dataChanges(base: DataEntry, head: DataEntry): List[String] =
-    List(
-      change("schema", base.schema.map(schema), head.schema.map(schema)),
-      change("sensitivity", base.sensitivity.map(_.keyword), head.sensitivity.map(_.keyword)),
-      listChange("from", base.from.map(_.value), head.from.map(_.value))
-    ).flatten
-
-  private def schema(s: Schema): String = s"${s.path}${s.name.fold("")(n => s"#$n")}"
 
   private def groupChanges(base: Group, head: Group): List[String] =
     List(

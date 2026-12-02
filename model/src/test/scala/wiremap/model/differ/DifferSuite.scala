@@ -12,25 +12,20 @@ class DifferSuite extends munit.FunSuite {
 
   private def edge(e: EdgeOf): String = s"${e.source.value} ${e.edge.kind.keyword} ${e.edge.target.value}"
 
-  private def carried(c: Carried): String = s"${c.source.value} ${c.kind.keyword} ${c.target.value} : ${c.data.value}"
-
   private def member(m: Membership): String = s"${m.group.value} ${m.node.value}"
 
   private val shop =
     """service checkout {
-      |  call payments via gateway : card, order
-      |  write orders-db : order
-      |  publish order-placed : order
+      |  call payments via gateway
+      |  write orders-db
+      |  publish order-placed
       |}
       |service payments
       |store orders-db
       |channel order-placed
       |actor user {
-      |  call checkout : order
+      |  call checkout
       |}
-      |
-      |data card sensitive payment
-      |data order schema api/orders.yaml#Order
       |
       |group orders {
       |  member checkout
@@ -45,24 +40,21 @@ class DifferSuite extends munit.FunSuite {
     assert(d.isEmpty, d)
   }
 
-  test("comments, line numbers and the order of nodes, edges, data and members are not compared") {
+  test("comments, line numbers and the order of nodes, edges and members are not compared") {
     val reordered =
       """# The shop, written in another order.
         |actor user {
-        |  call checkout : order
+        |  call checkout
         |}
         |channel order-placed
         |store orders-db
         |service payments
         |service checkout {
         |  # Publishes first.
-        |  publish order-placed : order
-        |  write orders-db : order
-        |  call payments via gateway : order, card
+        |  publish order-placed
+        |  write orders-db
+        |  call payments via gateway
         |}
-        |
-        |data order schema api/orders.yaml#Order
-        |data card sensitive payment
         |
         |group orders {
         |  member orders-db
@@ -82,7 +74,7 @@ class DifferSuite extends munit.FunSuite {
       .replace("service payments\n", "external payments outside\nservice fraud {\n  call payments\n}\n")
       .replace("channel order-placed\n", "channel order-placed planned\n")
       .replace("store orders-db\n", "")
-      .replace("  write orders-db : order\n", "")
+      .replace("  write orders-db\n", "")
       .replace("  member orders-db\n", "")
     val d    = diff(shop, head)
     assertEquals(ids(d.nodes.added)(_.id.value), List("fraud"))
@@ -115,7 +107,7 @@ class DifferSuite extends munit.FunSuite {
       d.nodes.changed.map(c => (c.head.id.value, c.base.name, c.head.name)),
       List(("payments", Some("Payments"), None), ("orders-db", Some("OrdersDb"), Some("OrdersDB")))
     )
-    assert(d.nodes.added.isEmpty && d.nodes.removed.isEmpty && d.edges.isEmpty && d.carried.isEmpty, d)
+    assert(d.nodes.added.isEmpty && d.nodes.removed.isEmpty && d.edges.isEmpty, d)
   }
 
   test("a node that gains, changes or loses its tech is changed, and its edges are not") {
@@ -130,15 +122,15 @@ class DifferSuite extends munit.FunSuite {
       d.nodes.changed.map(c => (c.head.id.value, c.base.tech, c.head.tech)),
       List(("checkout", Some("scala"), None), ("orders-db", Some("postgres"), Some("mysql")))
     )
-    assert(d.nodes.added.isEmpty && d.nodes.removed.isEmpty && d.edges.isEmpty && d.carried.isEmpty, d)
+    assert(d.nodes.added.isEmpty && d.nodes.removed.isEmpty && d.edges.isEmpty, d)
     assert(diff(built, built).isEmpty)
   }
 
   test("edges added and removed, with the edges of a node added or removed whole") {
     val head = shop
-      .replace("  write orders-db : order\n", "")
-      .replace("service payments\n", "service payments {\n  read orders-db : order\n}\n")
-      .replace("actor user {\n  call checkout : order\n}\n", "")
+      .replace("  write orders-db\n", "")
+      .replace("service payments\n", "service payments {\n  read orders-db\n}\n")
+      .replace("actor user {\n  call checkout\n}\n", "")
     val d    = diff(shop, head)
     assertEquals(ids(d.edges.added)(edge), List("payments read orders-db"))
     assertEquals(ids(d.edges.removed)(edge), List("checkout write orders-db", "user call checkout"))
@@ -146,7 +138,7 @@ class DifferSuite extends munit.FunSuite {
   }
 
   test("an edge of another kind between the same nodes is another edge") {
-    val d = diff(shop, shop.replace("write orders-db : order", "read orders-db : order"))
+    val d = diff(shop, shop.replace("write orders-db", "read orders-db"))
     assertEquals(ids(d.edges.added)(edge), List("checkout read orders-db"))
     assertEquals(ids(d.edges.removed)(edge), List("checkout write orders-db"))
   }
@@ -161,43 +153,6 @@ class DifferSuite extends munit.FunSuite {
         ("checkout publish order-placed", false, false, None, Some("outbox"))
       )
     )
-    assert(d.carried.isEmpty)
-  }
-
-  test("data on edges: each entry added to or removed from an edge, and the edge listed as changed") {
-    val head = shop
-      .replace("call payments via gateway : card, order", "call payments via gateway : card")
-      .replace("write orders-db : order", "write orders-db : order, card")
-    val d    = diff(shop, head)
-    assertEquals(ids(d.carried.added)(carried), List("checkout write orders-db : card"))
-    assertEquals(ids(d.carried.removed)(carried), List("checkout call payments : order"))
-    assertEquals(d.edges.changed.map(c => edge(c.head)), List("checkout call payments", "checkout write orders-db"))
-    assertEquals(d.edges.changed.map(_.base.edge.data.map(_.value)), List(List("card", "order"), List("order")))
-  }
-
-  test("data on edges added or removed whole") {
-    val head = shop.replace("  call checkout : order\n", "").replace("service payments\n", "service payments {\n  write orders-db : card\n}\n")
-    val d    = diff(shop, head)
-    assertEquals(ids(d.carried.added)(carried), List("payments write orders-db : card"))
-    assertEquals(ids(d.carried.removed)(carried), List("user call checkout : order"))
-  }
-
-  test("data entries added, removed, and changed in schema, sensitivity or from") {
-    val head    = shop
-      .replace("data card sensitive payment\n", "data card sensitive secret\n")
-      .replace("data order schema api/orders.yaml#Order\n", "data invoice from order\ndata order schema api/orders.yaml#OrderV2\n")
-    val d       = diff(shop.replace("data card", "data receipt\ndata card"), head)
-    assertEquals(ids(d.data.added)(_.id.value), List("invoice"))
-    assertEquals(ids(d.data.removed)(_.id.value), List("receipt"))
-    assertEquals(
-      d.data.changed.map(c => (c.head.id.value, c.base.sensitivity, c.head.sensitivity, c.head.schema.flatMap(_.name))),
-      List(
-        ("card", Some(Sensitivity.Payment), Some(Sensitivity.Secret), None),
-        ("order", None, None, Some("OrderV2"))
-      )
-    )
-    val derived = diff(head, head.replace("data invoice from order", "data invoice from order, card"))
-    assertEquals(derived.data.changed.map(_.head.id.value), List("invoice"))
   }
 
   test("groups added, removed, and changed in their members or inner groups, with each membership") {
@@ -222,12 +177,12 @@ class DifferSuite extends munit.FunSuite {
   test("rules added and removed, matched by their clauses") {
     val head = shop.replace(
       "rule no edge from user to any store\n",
-      "rule no edge from user to any store except to orders-db\nrule no call carrying any payment\n"
+      "rule no edge from user to any store except to orders-db\nrule no call to payments\n"
     )
     val d    = diff(shop, head)
     assertEquals(
       d.rules.added.map(Wiremap.formatRule),
-      List("rule no edge from user to any store except to orders-db", "rule no call carrying any payment")
+      List("rule no edge from user to any store except to orders-db", "rule no call to payments")
     )
     assertEquals(d.rules.removed.map(Wiremap.formatRule), List("rule no edge from user to any store"))
   }

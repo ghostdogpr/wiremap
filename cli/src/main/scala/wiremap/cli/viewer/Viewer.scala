@@ -66,6 +66,62 @@ object Viewer {
       .map(name => Group(GroupId(name), own, Nil, Nil, Nil, 0))
   }
 
+  // Three or more outside externals that the same nodes reach in the same ways, with no edge of their own and in no group, drawn as one
+  // node. `keep` says which externals may be bundled.
+  private def bundles(model: Model, keep: NodeId => Boolean): List[Bundle] = {
+    val graph    = Graph(model)
+    val grouped  = model.groups.flatMap(_.members.map(_.node)).toSet
+    val incoming = graph.edges.groupMap(_.target)(l => (graph.nodes(l.source).id, l.kind))
+    graph.nodes.zipWithIndex
+      .filter((n, _) =>
+        n.kind == NodeKind.External && n.presence == Presence.Outside && n.edges.isEmpty && !grouped(n.id) && keep(n.id) &&
+          model.nodes.count(_.id == n.id) == 1
+      )
+      .flatMap((n, i) => incoming.get(i).map(in => in.toSet -> n.id))
+      .groupMap(_._1)(_._2)
+      .toList
+      .collect {
+        case (callers, members) if members.size >= 3 =>
+          Bundle(members.sortBy(_.value).toList, callers.toList.sortBy((s, k) => (s.value, k.ordinal)))
+      }
+      .sortBy(_.id.value)
+  }
+
+  // The label the Map draws for each service, job, store or channel with no name whose id has dots: its last dot-separated segments, as
+  // few as keep it apart from every other node's label. Other nodes keep their name or id.
+  private def labels(model: Model): Map[NodeId, String] = {
+    val nodes           = model.nodes.distinctBy(_.id)
+    val kinds           = Set(NodeKind.Service, NodeKind.Job, NodeKind.Store, NodeKind.Channel)
+    val (dotted, other) = nodes.partition(n => n.name.isEmpty && kinds(n.kind) && n.id.value.contains('.') && !n.id.value.endsWith("."))
+    val fixed           = other.map(n => n.name.getOrElse(n.id.value))
+
+    def label(parts: Vector[String], k: Int): String = parts.takeRight(k).mkString(".")
+
+    // Each dotted node with its segments and how many of them it takes, one more for each node whose label is the same as another's.
+    @annotation.tailrec
+    def grow(taken: List[(NodeId, Vector[String], Int)]): List[(NodeId, Vector[String], Int)] = {
+      val count = (fixed ++ taken.map((_, parts, k) => label(parts, k))).groupMapReduce(identity)(_ => 1)(_ + _)
+      val next  = taken.map((id, parts, k) => (id, parts, if (k < parts.size && count.getOrElse(label(parts, k), 0) > 1) k + 1 else k))
+      if (next == taken) taken else grow(next)
+    }
+
+    grow(dotted.map(n => (n.id, n.id.value.split('.').toVector, 1))).collect { case (id, parts, k) if k < parts.size => id -> label(parts, k) }.toMap
+  }
+
+  // The model as the Map lays it out: each bundle one external named for its size, reached once by each caller and kind, and each node
+  // with a shorter label named by it.
+  private def drawnModel(model: Model, bundles: List[Bundle], labels: Map[NodeId, String]): Model = {
+    val into  = bundles.flatMap(b => b.members.map(_ -> b)).toMap
+    val nodes = model.nodes.filterNot(n => into.contains(n.id)).map { n =>
+      val (bundled, direct) = n.edges.partition(e => into.contains(e.target))
+      val merged            = bundled.flatMap(e => into.get(e.target).map(b => (e.kind, b.id) -> e)).groupMap(_._1)(_._2).toList.map { case ((kind, id), es) =>
+        Edge(kind, id, es.forall(_.planned), None, Nil, 0)
+      }
+      n.copy(name = n.name.orElse(labels.get(n.id)), edges = direct ++ merged.sortBy((e: Edge) => (e.kind.ordinal, e.target.value)))
+    }
+    model.copy(nodes = nodes ++ bundles.map(b => Node(NodeKind.External, b.id, Some(b.name), None, Presence.Outside, Nil, Nil, Nil, 0)))
+  }
+
   // The layout of `model`, with the region of its boundary, if it has one, apart from the regions of its groups.
   private def laidOut(model: Model, folder: Option[String], mode: Mode, apart: (NodeId, EdgeKind, NodeId) => Int): (Layout, Option[Region]) =
     boundary(model, folder).fold((Layout.compute(model, mode, apart), None)) { frame =>
@@ -86,18 +142,26 @@ object Viewer {
         (c.added.map(key(_) -> Mark.Added) ++ c.removed.map(key(_) -> Mark.Removed) ++ changed).toMap
       }
 
-    val edgeMarks = marks(_.edges, (e: EdgeOf) => (e.source, e.edge.kind, e.edge.target))(e => Json.Obj(edgeFields(e.edge)))
+    val edgeMarks  = marks(_.edges, (e: EdgeOf) => (e.source, e.edge.kind, e.edge.target))(e => Json.Obj(edgeFields(e.edge)))
+    val nodeMarks  = marks(_.nodes, (n: Node) => n.id)(n => Json.Obj(nodeFields(n).drop(1)))
+    // The Map bundles the head's externals, and the Change tab only those the head leaves as they were, with all their edges.
+    val touched    = nodeMarks.keySet ++ edgeMarks.keySet.map(_._3)
+    val headSets   = bundles(headModel, _ => true)
+    val changeSets = diff.fold(List.empty[Bundle])(_ => bundles(model, id => !touched(id)))
+    val short      = labels(model)
     // The head's layout under each mode's key, and with a base, the Change tab's under the key followed by `c`, where edges added, removed
     // and changed are in sets 1, 2 and 3, apart from the others and from each other.
-    val laid      = Mode.values.toList.map(mode => mode.key -> laidOut(headModel, folder, mode, (_, _, _) => 0)) ++
+    val laid       = Mode.values.toList.map(mode => mode.key -> laidOut(drawnModel(headModel, headSets, short), folder, mode, (_, _, _) => 0)) ++
       diff.toList.flatMap(_ =>
-        Mode.values.toList.map(mode => s"${mode.key}c" -> laidOut(model, folder, mode, (s, k, t) => edgeMarks.get((s, k, t)).fold(0)(_.ordinal + 1)))
+        Mode.values.toList.map(mode =>
+          s"${mode.key}c" -> laidOut(drawnModel(model, changeSets, short), folder, mode, (s, k, t) => edgeMarks.get((s, k, t)).fold(0)(_.ordinal + 1))
+        )
       )
-    val layouts   = laid.map((key, l) => key -> l._1)
-    val graph     = Graph(model)
-    val known     = graph.nodes.map(_.id).toSet
-    val anchors   = evidence.nodes.groupBy(_.id)
-    val groupDocs = evidence.groups.groupBy(_.id)
+    val layouts    = laid.map((key, l) => key -> l._1)
+    val graph      = Graph(model)
+    val known      = graph.nodes.map(_.id).toSet
+    val anchors    = evidence.nodes.groupBy(_.id)
+    val groupDocs  = evidence.groups.groupBy(_.id)
 
     def proof(anchor: Anchor): Json = anchor.proof match {
       case Proof.At(path, snippet) => Json.obj("file" -> Json.str(path), "snippet" -> Json.str(snippet))
@@ -115,8 +179,6 @@ object Viewer {
           case Some(Mark.Changed(was)) => List("ch" -> Json.str("mod"), "was" -> was)
         }
 
-    val nodeMarks  = marks(_.nodes, (n: Node) => n.id)(n => Json.Obj(nodeFields(n).drop(1)))
-    val dataMarks  = marks(_.data, (d: DataEntry) => d.id)(d => Json.Obj(dataFields(d).drop(1)))
     val groupMarks = marks(_.groups, (g: Group) => g.id) { g =>
       Json.obj(
         "members" -> Json.arr(g.members.map(_.node).filter(known).map(_.value).distinct.sorted.map(Json.str)),
@@ -144,7 +206,7 @@ object Viewer {
         nodeFields(n) ++ List(
           "anchors"     -> Json.arr(anchors.getOrElse(n.id, Nil).flatMap(_.own).map(proof)),
           "techAnchors" -> Json.arr(anchors.getOrElse(n.id, Nil).flatMap(_.tech).filter(a => n.tech.contains(a.tech)).map(a => proof(a.anchor)))
-        ) ++ nodeAt(n.id) ++ mark(n.id, nodeMarks)
+        ) ++ short.get(n.id).map(l => "label" -> Json.str(l)) ++ nodeAt(n.id) ++ mark(n.id, nodeMarks)
       )
     }
 
@@ -170,10 +232,6 @@ object Viewer {
           "breaks"  -> rules(breaks.getOrElse(key, Nil))
         ) ++ routeAt(key) ++ mark(key, edgeMarks)
       )
-    }
-
-    val data = (model.data ++ diff.toList.flatMap(_.data.removed)).distinctBy(_.id).sortBy(_.id.value).map { d =>
-      Json.Obj(dataFields(d) ++ mark(d.id, dataMarks))
     }
 
     val groups = (model.groups ++ diff.toList.flatMap(_.groups.removed)).distinctBy(_.id).sortBy(_.id.value).map { g =>
@@ -208,6 +266,33 @@ object Viewer {
       "boundary" -> Json.Obj(("name" -> Json.str(name)) :: laid.map((key, l) => key -> l._2.fold(Json.Null)(region)))
     }
 
+    // Each bundle that a layout draws, with its members and an edge for each caller and kind, which holds the members' edges.
+    val bundled     = (headSets ++ changeSets).distinctBy(_.id).map { b =>
+      val edges = b.callers.map { (source, kind) =>
+        val ends = b.members.map(m => (source, kind, m))
+        val held = model.nodes.filter(_.id == source).flatMap(_.edges).filter(e => e.kind == kind && b.members.contains(e.target))
+        Json.Obj(
+          List(
+            "id"      -> Json.str(s"${source.value} ${kind.keyword} ${b.id.value}"),
+            "src"     -> Json.str(source.value),
+            "kind"    -> Json.str(kind.keyword),
+            "tgt"     -> Json.str(b.id.value),
+            "members" -> Json.arr(ends.map((s, k, t) => Json.str(s"${s.value} ${k.keyword} ${t.value}"))),
+            "planned" -> Json.Bool(held.nonEmpty && held.forall(_.planned))
+          ) ++ routeAt((source, kind, b.id))
+        )
+      }
+      Json.Obj(
+        List(
+          "id"      -> Json.str(b.id.value),
+          "name"    -> Json.str(b.name),
+          "members" -> Json.arr(b.members.map(m => Json.str(m.value))),
+          "edges"   -> Json.arr(edges)
+        ) ++ nodeAt(b.id)
+      )
+    }
+    val bundleField = Option.when(bundled.nonEmpty)("bundles" -> Json.arr(bundled)).toList
+
     val change = diff.toList.map { d =>
       "change" -> Json.obj("rules" -> Json.obj("added" -> rules(d.rules.added), "removed" -> rules(d.rules.removed)))
     }
@@ -217,10 +302,19 @@ object Viewer {
         "box"    -> Json.Obj(layouts.map((key, l) => key -> Json.arr(List(Json.Num(l.width), Json.Num(l.height))))),
         "nodes"  -> Json.arr(nodes),
         "edges"  -> Json.arr(links),
-        "data"   -> Json.arr(data),
         "groups" -> Json.arr(groups)
-      ) ++ frame ++ change
+      ) ++ frame ++ bundleField ++ change
     )
+  }
+
+  /**
+    * Outside externals that the Map draws as one node, with the callers and kinds of the edges that reach each of them.
+    */
+  final private case class Bundle(members: List[NodeId], callers: List[(NodeId, EdgeKind)]) {
+    // An id no node can have, since node ids start with a letter, a digit or an underscore and hold no space, and that no other bundle has:
+    // bundles of one layout share no member, and a Change tab's bundle is a smaller one than the Map's that holds its members.
+    val id: NodeId   = NodeId(s"+${members.size} ${members.headOption.fold("")(_.value)}")
+    val name: String = s"${members.size} outside systems"
   }
 
   // What the head did to an item. The Change tab's layout puts edges in sets by their ordinal.
@@ -243,15 +337,8 @@ object Viewer {
     "presence" -> Json.str(presence(n.presence))
   )
 
-  private def dataFields(d: DataEntry): List[(String, Json)] = List(
-    "id"        -> Json.str(d.id.value),
-    "sensitive" -> d.sensitivity.fold(Json.Null)(s => Json.str(s.keyword)),
-    "schema"    -> d.schema.fold(Json.Null)(s => Json.str(s.path + s.name.fold("")("#" + _))),
-    "from"      -> Json.arr(d.from.map(f => Json.str(f.value)))
-  )
-
   private def edgeFields(e: Edge): List[(String, Json)] =
-    List("planned" -> Json.Bool(e.planned), "via" -> e.via.fold(Json.Null)(Json.str), "data" -> Json.arr(e.data.map(d => Json.str(d.value))))
+    List("planned" -> Json.Bool(e.planned), "via" -> e.via.fold(Json.Null)(Json.str))
 
   private def point(p: Point): String = s"${Json.number(p.x)},${Json.number(p.y)}"
 

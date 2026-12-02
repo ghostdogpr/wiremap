@@ -11,10 +11,9 @@ private[model] object Formatter {
 
   def model(model: Model): String = {
     val nodes  = model.nodes.sortBy(n => (n.kind.ordinal, n.id.value)).flatMap(node)
-    val data   = model.data.sortBy(_.id.value).flatMap(d => comments(d.comments, "") :+ dataLine(d))
     val groups = model.groups.sortBy(_.id.value).flatMap(group)
     val rules  = model.rules.map(r => (r, rule(r))).sortBy(_._2).flatMap((r, text) => comments(r.comments, "") :+ text)
-    file(List(nodes, data, groups, rules), model.trailingComments)
+    file(List(nodes, groups, rules), model.trailingComments)
   }
 
   def evidence(evidence: Evidence): String = {
@@ -37,9 +36,8 @@ private[model] object Formatter {
     }
     val from       = clause("from", rule.from.map(_.map(selector)))
     val to         = clause("to", rule.to.map(_.map(selector)))
-    val carrying   = clause("carrying", rule.carrying.map(_.map(dataSelector)))
     val exceptions = rule.exceptions.map(exception).sorted.map(e => s" except $e").mkString
-    s"rule no $kinds$from$to$carrying$exceptions"
+    s"rule no $kinds$from$to$exceptions"
   }
 
   def proof(proof: Proof): String = proof match {
@@ -76,15 +74,7 @@ private[model] object Formatter {
   def edgeLine(edge: Edge): String = {
     val planned = if (edge.planned) " planned" else ""
     val via     = edge.via.map(v => s" via $v").getOrElse("")
-    val data    = if (edge.data.isEmpty) "" else edge.data.map(_.value).sorted.mkString(" : ", ", ", "")
-    s"${edge.kind.keyword} ${edge.target.value}$planned$via$data"
-  }
-
-  def dataLine(data: DataEntry): String = {
-    val schema = data.schema.map(s => s" schema ${s.path}${s.name.map(n => s"#$n").getOrElse("")}").getOrElse("")
-    val level  = data.sensitivity.map(l => s" sensitive ${l.keyword}").getOrElse("")
-    val from   = if (data.from.isEmpty) "" else data.from.map(_.value).sorted.mkString(" from ", ", ", "")
-    s"data ${data.id.value}$schema$level$from"
+    s"${edge.kind.keyword} ${edge.target.value}$planned$via"
   }
 
   private def group(group: Group): List[String] = {
@@ -110,11 +100,6 @@ private[model] object Formatter {
     case NodeSelector.Id(id)             => id.value
     case NodeSelector.OfKind(kind, tech) => s"any ${kind.keyword}${tech.fold("")(t => s" on $t")}"
     case NodeSelector.InGroup(group)     => s"group ${group.value}"
-  }
-
-  def dataSelector(selector: DataSelector): String = selector match {
-    case DataSelector.Id(id)         => id.value
-    case DataSelector.OfLevel(level) => s"any ${level.keyword}"
   }
 
   def exception(exception: RuleException): String = exception match {

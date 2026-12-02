@@ -10,8 +10,8 @@ class ParserSuite extends munit.FunSuite {
     Wiremap.parseEvidence(text).fold(problems => fail(problems.map(_.render).mkString("\n")), Wiremap.formatEvidence)
 
   test("loose whitespace, CRLF and a missing final newline are accepted") {
-    val loose         = "service   checkout{  \r\n    call   b:x ,y\r\n      }\r\nservice b\r\n\r\n\r\ndata x\r\ndata y"
-    assertEquals(model(loose), "service b\nservice checkout {\n  call b : x, y\n}\n\ndata x\ndata y\n")
+    val loose         = "service   checkout{  \r\n    call   b   via   g  \r\n      }\r\nservice b\r\n\r\n\r\nrule   no   call ,read   to b"
+    assertEquals(model(loose), "service b\nservice checkout {\n  call b via g\n}\n\nrule no call, read to b\n")
     val looseEvidence = "service checkout {\n at   a.go   |   x  |  y   \n      call b   known   |   in the console\n}"
     assertEquals(evidence(looseEvidence), "service checkout {\n  at a.go | x  |  y\n  call b known | in the console\n}\n")
   }
@@ -100,16 +100,47 @@ class ParserSuite extends munit.FunSuite {
     assertEquals(
       errors(Wiremap.parseModel(input)),
       List(
-        "wiremap/model.txt:1: column 1: expected `data` or `group` or `rule` or a node kind, found `servic a`",
+        "wiremap/model.txt:1: column 1: expected `group` or `rule` or a node kind, found `servic a`",
         "wiremap/model.txt:2: column 9: expected a node id, found `any`",
-        "wiremap/model.txt:4: column 13: expected a data id, found `X`",
+        "wiremap/model.txt:4: the format has no data: remove `: X` from this edge",
         "wiremap/model.txt:5: column 7: expected a space, found the end of the line",
-        "wiremap/model.txt:7: column 23: expected a type name after `#`, found the end of the line",
+        "wiremap/model.txt:7: the format has no data: remove this `data` line",
         "wiremap/model.txt:8: column 9: expected `edge` or an edge kind, found `reads to x`",
         "wiremap/model.txt:10: column 3: expected `group` or `member`, found `memb x`",
         "wiremap/model.txt:12: an indented line outside a block",
         "wiremap/model.txt:13: `}` closes no block"
       )
+    )
+  }
+
+  test("a data line and an edge's data are refused, with one problem for each line") {
+    val input =
+      """service a {
+        |  call b : order
+        |  write c planned via proxy  :  order, customer
+        |  publish d
+        |}
+        |service b
+        |store c
+        |channel d
+        |
+        |data order sensitive pii
+        |data customer schema api.yaml#Customer from order
+        |data
+        |""".stripMargin
+    assertEquals(
+      errors(Wiremap.parseModel(input)),
+      List(
+        "wiremap/model.txt:2: the format has no data: remove `: order` from this edge",
+        "wiremap/model.txt:3: the format has no data: remove `:  order, customer` from this edge",
+        "wiremap/model.txt:10: the format has no data: remove this `data` line",
+        "wiremap/model.txt:11: the format has no data: remove this `data` line",
+        "wiremap/model.txt:12: the format has no data: remove this `data` line"
+      )
+    )
+    assertEquals(
+      errors(Wiremap.parseModel("rule no call carrying any pii\n")),
+      List("wiremap/model.txt:1: column 13: expected the end of the line, found ` carrying any pii`")
     )
   }
 
@@ -130,8 +161,6 @@ class ParserSuite extends munit.FunSuite {
 
   test("reserved and malformed ids are rejected") {
     assertEquals(errors(Wiremap.parseModel("group group\n")), List("wiremap/model.txt:1: column 7: expected a group id, found `group`"))
-    assertEquals(errors(Wiremap.parseModel("data any\n")), List("wiremap/model.txt:1: column 6: expected a data id, found `any`"))
-    assertEquals(errors(Wiremap.parseModel("data Order\n")), List("wiremap/model.txt:1: column 6: expected a data id, found `Order`"))
     assertEquals(errors(Wiremap.parseModel("service -a\n")), List("wiremap/model.txt:1: column 9: expected a node id, found `-a`"))
     assertEquals(
       errors(Wiremap.parseModel("service a outside planned\n")),

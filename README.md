@@ -9,7 +9,7 @@
 - **Written by your agent**: the Wiremap skill for Claude Code and Codex reads your code and writes the model.
 - **Backed by evidence**: every node and edge points to the line of code that makes it. `wiremap check` fails when that line is gone.
 - **Architecture rules**: say what must never happen, and `check` fails on the edge that does it.
-- **Review the architecture**: a change report for each pull request, and an interactive map of the system and its data.
+- **Review the architecture**: a change report for each pull request, and an interactive map of the system.
 
 ### Read the [documentation](https://ghostdogpr.github.io/wiremap/).
 

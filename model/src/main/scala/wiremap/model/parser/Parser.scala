@@ -12,16 +12,20 @@ private[model] object Parser {
   // A top-level line: a finished element, or the block it opens.
   type Top[E] = Either[E, Lexer.Block[E]]
 
-  type ModelElement    = Node | DataEntry | Group | Rule
+  type ModelElement    = Node | Group | Rule
   type EvidenceElement = NodeEvidence | GroupEvidence
 
   // A line of a node's evidence block.
   private type NodeAnchor = Anchor | TechAnchor | EdgeAnchor
 
-  def modelTop(line: Line): Either[String, Top[ModelElement]]       = run(line, modelTopLine(line)(using _))
+  // The format has no data: a `data` line is refused with a message of its own rather than the grammar's.
+  def modelTop(line: Line): Either[String, Top[ModelElement]] =
+    if (line.text == "data" || line.text.startsWith("data ")) Left("the format has no data: remove this `data` line")
+    else run(line, modelTopLine(line)(using _))
+
   def evidenceTop(line: Line): Either[String, Top[EvidenceElement]] = run(line, evidenceTopLine(line)(using _))
 
-  private def edge(line: Line): Either[String, Edge]                                = run(line, edgeLine(line)(using _))
+  private def edge(line: Line): Either[String, Edge]                                = run(line, edgeLine(line)(using _)).flatten
   private def groupItem(line: Line): Either[String, Either[Member, InnerGroup]]     = run(line, groupItemLine(line)(using _))
   private def nodeAnchor(line: Line): Either[String, NodeAnchor]                    = run(line, nodeAnchorLine(line)(using _))
   private def groupAnchor(line: Line): Either[String, Either[Anchor, MemberAnchor]] = run(line, groupAnchorLine(line)(using _))
@@ -43,7 +47,6 @@ private[model] object Parser {
   private def sp[$: P]: P[Unit]    = P(CharsWhileIn(" ", 1)).opaque("a space")
   private def end[$: P]: P[Unit]   = P(End).opaque("the end of the line")
   private def comma[$: P]: P[Unit] = P(CharsWhileIn(" ", 0) ~ "," ~ CharsWhileIn(" ", 0))
-  private def colon[$: P]: P[Unit] = P(CharsWhileIn(" ", 0) ~ ":" ~ CharsWhileIn(" ", 0))
   private def open[$: P]: P[Unit]  = P(CharsWhileIn(" ", 0) ~ "{").opaque("`{`")
 
   private def word[$: P](keyword: String): P[Unit] = P(keyword ~ !CharPred(isTokenChar)).opaque(s"`$keyword`")
@@ -58,13 +61,9 @@ private[model] object Parser {
   // A via id may be `any` or `group`, since no rule selector can stand in its place.
   private def isNodeId(s: String): Boolean = hasIdShape(s) && s != "any" && s != "group"
 
-  private def isDataId(s: String): Boolean =
-    s != "any" && s.split("-", -1).forall(w => w.nonEmpty && w.forall(c => (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')))
-
   private def nodeId[$: P]: P[NodeId]   = P(token.filter(isNodeId).map(NodeId(_))).opaque("a node id")
   private def groupId[$: P]: P[GroupId] = P(token.filter(isNodeId).map(GroupId(_))).opaque("a group id")
   private def viaId[$: P]: P[String]    = P(token.filter(hasIdShape)).opaque("a via id")
-  private def dataId[$: P]: P[DataId]   = P(token.filter(isDataId).map(DataId(_))).opaque("a data id")
 
   // Any token: the validator checks a name's shape and spelling, and a tech's shape, which the parser can't explain.
   private def name[$: P]: P[String] = P(token).opaque("a name")
@@ -78,19 +77,8 @@ private[model] object Parser {
       }
     }).opaque(label)
 
-  private def nodeKind[$: P]: P[NodeKind]    = keywordOf(NodeKind.values, _.keyword, "a node kind")
-  private def edgeKind[$: P]: P[EdgeKind]    = keywordOf(EdgeKind.values, _.keyword, "an edge kind")
-  private def level[$: P]: P[Sensitivity]    = keywordOf(Sensitivity.values, _.keyword, "secret, payment or pii")
-  private def dataIds[$: P]: P[List[DataId]] = P(dataId.rep(1, sep = comma)).map(_.toList)
-
-  private def schemaRef[$: P]: P[Schema] =
-    P(CharsWhile(c => c != ' ' && c != ',').!).flatMapX { ref =>
-      ref.lastIndexOf('#') match {
-        case -1                       => Pass(Schema(ref, None))
-        case i if i == ref.length - 1 => Fail.opaque("a type name after `#`")
-        case i                        => Pass(Schema(ref.take(i), Some(ref.drop(i + 1))))
-      }
-    }
+  private def nodeKind[$: P]: P[NodeKind] = keywordOf(NodeKind.values, _.keyword, "a node kind")
+  private def edgeKind[$: P]: P[EdgeKind] = keywordOf(EdgeKind.values, _.keyword, "an edge kind")
 
   private def nodeHead[$: P](line: Line): P[Top[ModelElement]] =
     P(
@@ -108,12 +96,6 @@ private[model] object Parser {
       }
     }
 
-  private def dataLine[$: P](line: Line): P[Top[ModelElement]] =
-    P(
-      word("data") ~/ sp ~ dataId ~ (sp ~ word("schema") ~/ sp ~ schemaRef).? ~ (sp ~ word("sensitive") ~/ sp ~ level).? ~
-        (sp ~ word("from") ~/ sp ~ dataIds).? ~ end
-    ).map((id, schema, level, from) => Left(DataEntry(id, schema, level, from.getOrElse(Nil), line.comments, line.number)))
-
   private def selector[$: P]: P[NodeSelector] =
     P(
       (word("any") ~/ sp ~ nodeKind ~ (sp ~ word("on") ~/ sp ~ tech).?).map(NodeSelector.OfKind(_, _)) |
@@ -123,12 +105,6 @@ private[model] object Parser {
 
   private def selectors[$: P]: P[::[NodeSelector]] =
     P(selector ~ (comma ~ selector).rep).map((first, rest) => ::(first, rest.toList))
-
-  private def dataSelector[$: P]: P[DataSelector] =
-    P((word("any") ~/ sp ~ level).map(DataSelector.OfLevel(_)) | dataId.map(DataSelector.Id(_)))
-
-  private def dataSelectors[$: P]: P[::[DataSelector]] =
-    P(dataSelector ~ (comma ~ dataSelector).rep).map((first, rest) => ::(first, rest.toList))
 
   private def kinds[$: P]: P[RuleKinds] =
     P(
@@ -145,17 +121,22 @@ private[model] object Parser {
   private def ruleLine[$: P](line: Line): P[Top[ModelElement]] =
     P(
       word("rule") ~/ sp ~ word("no") ~ sp ~ kinds ~ (sp ~ word("from") ~/ sp ~ selectors).? ~ (sp ~ word("to") ~/ sp ~ selectors).? ~
-        (sp ~ word("carrying") ~/ sp ~ dataSelectors).? ~ (sp ~ word("except") ~/ sp ~ exception).rep ~ end
-    ).map { (kinds, from, to, carrying, exceptions) =>
-      Left(Rule(kinds, from, to, carrying, exceptions.toList, line.comments, line.number))
-    }
+        (sp ~ word("except") ~/ sp ~ exception).rep ~ end
+    ).map((kinds, from, to, exceptions) => Left(Rule(kinds, from, to, exceptions.toList, line.comments, line.number)))
 
-  private def modelTopLine[$: P](line: Line): P[Top[ModelElement]] = P(nodeHead(line) | groupHead(line) | dataLine(line) | ruleLine(line))
+  private def modelTopLine[$: P](line: Line): P[Top[ModelElement]] = P(nodeHead(line) | groupHead(line) | ruleLine(line))
 
-  private def edgeLine[$: P](line: Line): P[Edge] =
+  // The format has no data: an edge's ` : <ids>` is refused with a message of its own rather than the grammar's.
+  private def edgeLine[$: P](line: Line): P[Either[String, Edge]] =
     P(
-      edgeKind ~/ sp ~ nodeId ~ (sp ~ word("planned")).!.? ~ (sp ~ word("via") ~/ sp ~ viaId).? ~ (colon ~/ dataIds).? ~ end
-    ).map((kind, target, planned, via, data) => Edge(kind, target, planned.isDefined, via, data.getOrElse(Nil), line.comments, line.number))
+      edgeKind ~/ sp ~ nodeId ~ (sp ~ word("planned")).!.? ~ (sp ~ word("via") ~/ sp ~ viaId).? ~
+        (CharsWhileIn(" ", 0) ~ ":" ~ AnyChar.rep).!.? ~ end
+    ).map { (kind, target, planned, via, data) =>
+      data match {
+        case Some(text) => Left(s"the format has no data: remove `${text.trim}` from this edge")
+        case None       => Right(Edge(kind, target, planned.isDefined, via, line.comments, line.number))
+      }
+    }
 
   private def groupItemLine[$: P](line: Line): P[Either[Member, InnerGroup]] =
     P(

@@ -2,11 +2,11 @@
 
 ## Introduction
 
-Wiremap describes the architecture of one repository's system: what runs and what stores (nodes), how each acts on the others (edges), the business data that moves between them, the sets of nodes the repository states (groups), and constraints on edges (rules). Every edge, every group and every node the repository defines is backed by **anchors**: lines of the repository's own files that make it exist, or, when that proof lives outside the repository, a note that says where. A node or edge that is not built yet is marked `planned` and has no anchors.
+Wiremap describes the architecture of one repository's system: what runs and what stores (nodes), how each acts on the others (edges), the sets of nodes the repository states (groups), and constraints on edges (rules). Every edge, every group and every node the repository defines is backed by **anchors**: lines of the repository's own files that make it exist, or, when that proof lives outside the repository, a note that says where. A node or edge that is not built yet is marked `planned` and has no anchors.
 
 A model is two files at the root of the repository:
 
-- `wiremap/model.txt`, the **model file**, holds the nodes, edges, data, groups and rules.
+- `wiremap/model.txt`, the **model file**, holds the nodes, edges, groups and rules.
 - `wiremap/evidence.txt`, the **evidence file**, holds the anchors.
 
 Other files MAY live in `wiremap/` beside them, such as the skill's `conventions.md`: `wiremap` ignores them.
@@ -23,34 +23,28 @@ The key words MUST, MUST NOT and MAY are to be interpreted as described in RFC 2
 
 ```
 service billing on go {
-  read orders-db : order
-  write invoices-db : invoice
-  consume order-placed : order
+  read orders-db
+  write invoices-db
+  consume order-placed
 }
 service checkout on go {
-  call api.pay.example.com : card
-  call billing : invoice
-  call fraud-check planned : order
-  write orders-db : customer, order
-  publish order-placed : order
+  call api.pay.example.com
+  call billing
+  call fraud-check planned
+  write orders-db
+  publish order-placed
 }
 service fraud-check planned
 service storefront on typescript {
-  call checkout : cart, customer
+  call checkout
 }
 store invoices-db on postgres
 store orders-db on postgres
 channel order-placed on pubsub
 external api.pay.example.com outside
 actor user {
-  call storefront via ingress-nginx : customer
+  call storefront via ingress-nginx
 }
-
-data card sensitive payment
-data cart schema proto/cart.proto#Cart
-data customer sensitive pii
-data invoice schema api/billing.yaml from order
-data order schema proto/order.proto#Order
 
 group orders {
   member checkout
@@ -66,7 +60,7 @@ group shop {
   group payments
 }
 
-rule no call to any external carrying any pii
+rule no call to any external except from checkout
 rule no edge from storefront to any store
 rule no publish to order-placed except from checkout
 rule no read from group orders to invoices-db
@@ -149,7 +143,6 @@ This section and the grammar say what a reader accepts. The [canonical form](#ca
 node-id  ::= ( letter | digit | "_" ) ( letter | digit | "." | "-" | "_" | "/" | "@" | "+" | "~" | "%" )*
 group-id ::= node-id
 via-id   ::= node-id
-data-id  ::= word ( "-" word )*        word ::= [a-z0-9]+
 ```
 
 Identifiers are case-sensitive. Via ids are names, not references.
@@ -158,33 +151,27 @@ Identifiers are case-sensitive. Via ids are names, not references.
 
 - `name` is one or more characters other than space, `,`, `:` and `{`. [Names](#names) gives the shape it MUST have.
 - `tech` is one or more characters other than space, `,`, `:` and `{`. [Engines and languages](#engines-and-languages) gives the shape it MUST have.
-- `schema-ref` is one or more characters other than space and `,`. If it contains `#`, the part after the last `#` is a type name and MUST NOT be empty.
 - `path` and `snippet` are the two parts of an anchor's text after `at` and its spaces. They are split at the first `|` in that text with a space on each side, and the spaces around that `|` belong to neither part. Neither part may be empty.
 - `text` is the rest of a `known` line after its `|` and spaces. It may be any text, and it MUST NOT be empty.
 
-**Reserved words.** Keywords are recognized only by their position, so any word may be an id except these: no node id or group id is `any` or `group`, and no data id is `any`.
+**Reserved words.** Keywords are recognized only by their position, so any word may be an id except these: no node id or group id is `any` or `group`.
 
 ## Grammar
 
 ```
-model          ::= ( node | data | group | rule )*
+model          ::= ( node | group | rule )*
 
 node           ::= node-kind SP node-id ( SP "as" SP name )? ( SP "on" SP tech )? ( SP ( "outside" | "planned" ) )?
                    ( EOL | OPEN edge* CLOSE )
-edge           ::= SP edge-kind SP node-id ( SP "planned" )? ( SP "via" SP via-id )? ( COLON data-ids )? EOL
-data           ::= "data" SP data-id ( SP "schema" SP schema-ref )?
-                   ( SP "sensitive" SP level )? ( SP "from" SP data-ids )? EOL
+edge           ::= SP edge-kind SP node-id ( SP "planned" )? ( SP "via" SP via-id )? EOL
 group          ::= "group" SP group-id ( EOL | OPEN group-item* CLOSE )
 group-item     ::= SP ( "member" SP node-id | "group" SP group-id ) EOL
 rule           ::= "rule" SP "no" SP kinds ( SP "from" SP selectors )? ( SP "to" SP selectors )?
-                   ( SP "carrying" SP data-selectors )? ( SP "except" SP exception )* EOL
+                   ( SP "except" SP exception )* EOL
 exception      ::= "from" SP selectors ( SP "to" SP selectors )? | "to" SP selectors
 kinds          ::= "edge" | edge-kind ( COMMA edge-kind )*
 selectors      ::= selector ( COMMA selector )*
 selector       ::= "any" SP node-kind ( SP "on" SP tech )? | "group" SP group-id | node-id
-data-selectors ::= data-selector ( COMMA data-selector )*
-data-selector  ::= "any" SP level | data-id
-data-ids       ::= data-id ( COMMA data-id )*
 
 evidence       ::= ( node-anchors | group-anchors )*
 node-anchors   ::= node-kind SP node-id OPEN ( SP ( "on" SP tech SP | edge-kind SP node-id SP )? anchor EOL )* CLOSE
@@ -193,18 +180,16 @@ anchor         ::= "at" SP path SP "|" SP snippet | "known" SP "|" SP text
 
 node-kind      ::= "service" | "job" | "store" | "channel" | "external" | "actor"
 edge-kind      ::= "call" | "read" | "write" | "publish" | "consume"
-level          ::= "secret" | "payment" | "pii"
 OPEN           ::= " "* "{" EOL
 CLOSE          ::= " "* "}" EOL
 COMMA          ::= " "* "," " "*
-COLON          ::= " "* ":" " "*
 SP             ::= " "+
 EOL            ::= LF | CR LF | end of file
 ```
 
 ## Semantics
 
-Node ids, group ids and data ids are three separate namespaces. A `node`, `data` or `group` production declares the id that follows its keyword. In each namespace, an id MUST NOT be declared twice, and every other node id, group id or data id, in either file, MUST be declared. A `kinds`, `selectors`, `data-selectors` or `data-ids` list MUST NOT repeat an item.
+Node ids and group ids are two separate namespaces. A `node` or `group` production declares the id that follows its keyword. In each namespace, an id MUST NOT be declared twice, and every other node id or group id, in either file, MUST be declared. A `kinds` or `selectors` list MUST NOT repeat an item.
 
 ### Nodes
 
@@ -270,16 +255,6 @@ A consume is written on the consumer, since the consumer's code makes it, even t
 
 `via <id>` names the forwarding infrastructure an edge goes through, such as an ingress, an API gateway or a load balancer, by its workload id. That infrastructure is not a node, so a via id MUST NOT be the id of a node.
 
-### Data
-
-A data entry names a business entity that edges carry and stores keep. Its id names the business concept (`invoice`), not the message type that carries it.
-
-- `schema <path>` points to the file that defines the entity, such as a proto, OpenAPI, JSON Schema or SQL DDL file, and `<path>#<Name>` also names the type or table. The path follows the rules for an anchor's path, and the file MUST exist as an anchor's file does. Name, when given, MUST appear in the file byte for byte.
-- `sensitive <level>` marks data as `secret` (credentials, keys), `payment` (card or bank details) or `pii` (personal data).
-- `from <ids>` lists the entries this entry is derived from. The `from` relation MUST NOT form a cycle.
-
-Every data entry MUST be carried by at least one edge or named in another entry's `from`.
-
 ### Groups
 
 A group is a named set of nodes that the repository states, such as a team, a deployment namespace or a bounded context. A `member` line names a node of the group. A `group` line names a group inside it. The **nodes of a group** are its members plus the nodes of every group inside it, at any depth. A node or a group MAY be in several groups.
@@ -296,10 +271,9 @@ An edge **breaks** a rule when all of these hold:
 1. Its kind is matched by the rule's kinds. `edge` matches every kind, and each other kind matches itself, except that `read` also matches `write`, since a write may also read.
 2. Its source is selected by the `from` selectors, if the rule has them.
 3. Its target is selected by the `to` selectors, if the rule has them.
-4. It carries at least one data entry selected by the `carrying` selectors, if the rule has them.
-5. No `except` clause matches it. An `except` clause matches an edge when its `from` part, if any, selects the edge's source and its `to` part, if any, selects the edge's target.
+4. No `except` clause matches it. An `except` clause matches an edge when its `from` part, if any, selects the edge's source and its `to` part, if any, selects the edge's target.
 
-A list of selectors selects what any one of them selects. A node selector selects that node (`checkout`), every node of a kind (`any store`), every node of a kind with a tech (`any store on postgres`), or the nodes of a group (`group payments`). A node with no tech is selected by no selector with a tech. A data selector selects that entry (`order`) or every entry of a sensitivity (`any pii`). A data entry's `from` plays no part in matching: `any pii` selects only the entries marked `sensitive pii`.
+A list of selectors selects what any one of them selects. A node selector selects that node (`checkout`), every node of a kind (`any store`), every node of a kind with a tech (`any store on postgres`), or the nodes of a group (`group payments`). A node with no tech is selected by no selector with a tech.
 
 - A rule MUST NOT list both `read` and `write`. A list that matches every kind (`call, read, publish, consume`) MUST be written `edge`.
 - A rule MUST NOT have two `except` clauses with the same `from` and `to` selectors.
@@ -329,14 +303,13 @@ An `at` anchor **holds** when the working tree has a regular file at exactly its
 
 `wiremap fmt` rewrites both files into their canonical form, and only when both parse. On a file that parses but is not in canonical form, `check` names the first line that differs from it.
 
-- Lines end with LF, the last one included. No line ends in a space. Tokens are separated by one space, list items by `, `, an edge's data starts with ` : `, a block opens with ` {`, and ` | ` separates an anchor's path from its snippet and a `known` from its text. A node's `as` and its name come right after its id, then its `on` and its tech, then its `outside` or `planned`, and an edge's `planned` right after its target, before `via`. Block lines are indented by two spaces, and `}` is not indented. Paths, snippets and schema refs are written exactly as read.
-- The model file has up to four sections, in this order: nodes, data, groups, rules. The evidence file has up to two: nodes, then groups. One blank line separates two sections, a section with nothing in it is left out, and there are no other blank lines.
+- Lines end with LF, the last one included. No line ends in a space. Tokens are separated by one space, list items by `, `, a block opens with ` {`, and ` | ` separates an anchor's path from its snippet and a `known` from its text. A node's `as` and its name come right after its id, then its `on` and its tech, then its `outside` or `planned`, and an edge's `planned` right after its target, before `via`. Block lines are indented by two spaces, and `}` is not indented. Paths and snippets are written exactly as read.
+- The model file has up to three sections, in this order: nodes, groups, rules. The evidence file has up to two: nodes, then groups. One blank line separates two sections, a section with nothing in it is left out, and there are no other blank lines.
 - A comment line comes just before the line it belongs to, after any blank line that separates sections, and keeps the text after its `#`. It is indented by two spaces inside a block, including one that belongs to the `}`, and is not indented elsewhere.
 - Kinds sort in the order the grammar lists them. Ids and other text sort by Unicode code point, so `Invoicing` comes before `billing`.
 - Every comma-separated list is sorted: kinds by kind, other items by their printed text (`any store`, `checkout`, `group payments`).
 - Nodes sort by kind, then by id. A node with no edges is a bare line, and so is a group with nothing in it, unless its block holds a comment: a model block that holds a comment keeps its braces, so the comment keeps its place. An evidence block is always a block, even with nothing in it.
 - A node's edges sort by kind, then by target.
-- Data entries sort by id.
 - Groups sort by id. In a group block, the `member` lines come first, sorted, then the `group` lines, sorted.
 - A rule's `except` clauses sort by their printed text, and rules sort by their whole line.
 - Evidence node blocks sort like nodes, and group blocks by id. In a node block, the node's own anchors come first, then its tech anchors sorted by tech, then edge anchors sorted like edges. In a group block, the group's own anchors come first, then member anchors by member id. A `known` anchor sorts with the `at` anchors of the same node, tech, edge, group or member, in written order.

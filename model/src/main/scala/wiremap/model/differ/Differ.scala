@@ -7,9 +7,7 @@ private[model] object Differ {
 
   def apply(base: Model, head: Model): ModelDiff = ModelDiff(
     nodes = changes(base.nodes, head.nodes)(_.id)(n => (n.kind, n.name, n.tech, n.presence)),
-    edges = changes(edges(base), edges(head))(edgeKey)(e => (e.edge.planned, e.edge.via, e.edge.data.toSet)),
-    carried = addedRemoved(carried(base), carried(head))(identity),
-    data = changes(base.data, head.data)(_.id)(d => (d.schema, d.sensitivity, d.from.toSet)),
+    edges = changes(edges(base), edges(head))(edgeKey)(e => (e.edge.planned, e.edge.via)),
     groups = changes(base.groups, head.groups)(_.id)(g => (g.members.map(_.node).toSet, g.groups.map(_.group).toSet)),
     members = addedRemoved(members(base), members(head))(identity),
     rules = addedRemoved(base.rules, head.rules)(Formatter.rule)
@@ -34,9 +32,6 @@ private[model] object Differ {
   def edgeKey(e: EdgeOf): (NodeId, EdgeKind, NodeId) = (e.source, e.edge.kind, e.edge.target)
 
   def edges(model: Model): List[EdgeOf] = model.nodes.distinctBy(_.id).flatMap(n => n.edges.map(EdgeOf(n.id, _))).distinctBy(edgeKey)
-
-  private def carried(model: Model): List[Carried] =
-    edges(model).flatMap(e => e.edge.data.map(Carried(e.source, e.edge.kind, e.edge.target, _)))
 
   private def members(model: Model): List[Membership] =
     model.groups.distinctBy(_.id).flatMap(g => g.members.map(m => Membership(g.id, m.node)))

@@ -1,5 +1,7 @@
 package wiremap.cli.viewer
 
+import java.util.regex.Pattern
+
 class ViewerSuite extends munit.FunSuite {
 
   private val specPage = Viewer.page(Models.model(Models.specModel), Models.evidence(Models.specEvidence))
@@ -105,19 +107,17 @@ class ViewerSuite extends munit.FunSuite {
 
   private val base = Models.model(
     """service checkout {
-      |  call payments : order
-      |  read orders-db : order
+      |  call payments
+      |  read orders-db
       |}
       |service legacy {
-      |  write orders-db : order
+      |  write orders-db
       |}
       |service payments
       |store orders-db
       |actor user {
-      |  call checkout : order
+      |  call checkout
       |}
-      |
-      |data order
       |
       |group shop {
       |  member checkout
@@ -128,20 +128,17 @@ class ViewerSuite extends munit.FunSuite {
 
   private val head = Models.model(
     """service checkout {
-      |  call payments : order, card
-      |  write orders-db : order
+      |  call payments via gateway
+      |  write orders-db
       |}
       |service fraud {
-      |  call payments : card
+      |  call payments
       |}
       |service payments
       |store orders-db
       |actor user {
-      |  call checkout : order
+      |  call checkout
       |}
-      |
-      |data card sensitive payment
-      |data order sensitive pii
       |
       |group shop {
       |  member checkout
@@ -211,23 +208,23 @@ class ViewerSuite extends munit.FunSuite {
     assert(!json.contains("\"change\":"))
   }
 
-  test("with a base, nodes, edges, data and groups are marked added, removed or changed, with what the base had") {
+  test("with a base, nodes, edges and groups are marked added, removed or changed, with what the base had, and the page has no data") {
     val json = data(Viewer.page(head, Models.evidence(""), Some(base)))
     assert(json.contains(""""id":"fraud","kind":"service","name":null,"tech":null,"presence":"built","anchors":[],"techAnchors":[]"""), json)
     assertEquals(change(json, "fraud"), Some("add"))
     assertEquals(change(json, "legacy"), Some("del"))
-    assert(json.contains(""""ch":"mod","was":{"planned":false,"via":null,"data":["order"]}"""), json)
-    assertEquals(change(json, "checkout read orders-db"), Some("del"))
-    assert(json.contains(""""id":"card","sensitive":"payment","schema":null,"from":[],"ch":"add""""), json)
     assert(
-      json.contains(""""id":"order","sensitive":"pii","schema":null,"from":[],"ch":"mod","was":{"sensitive":null,"schema":null,"from":[]}"""),
+      json.contains(""""id":"checkout call payments","src":"checkout","kind":"call","tgt":"payments","planned":false,"via":"gateway","anchors""""),
       json
     )
+    assert(json.contains(""""ch":"mod","was":{"planned":false,"via":null}"""), json)
+    assertEquals(change(json, "checkout read orders-db"), Some("del"))
+    assert(!json.contains("\"data\":") && !json.contains("\"sensitive\":") && !json.contains("\"schema\":"), json)
     assert(json.contains(""""ch":"mod","was":{"members":["checkout","legacy"],"groups":[]}"""), json)
     assert(json.contains(""""change":{"rules":{"added":["rule no edge from user to any store"],"removed":[]}}"""), json)
   }
 
-  test("with a base, the Map and Data tabs keep the head's layout, as without a base") {
+  test("with a base, the Map keeps the head's layout, as without a base") {
     val alone = drawn(data(Viewer.page(head, Models.evidence(""))))
     assertEquals(alone.size, 2 * (5 + 4 + 1)) // nodes, edges and the group's region
     assertEquals(drawn(data(Viewer.page(head, Models.evidence(""), Some(base)))), alone)
@@ -247,8 +244,8 @@ class ViewerSuite extends munit.FunSuite {
   }
 
   test("on the Change tab, edges of one kind changed in different ways leave a node on lines of their own") {
-    val before                            = Models.model("actor user {\n  call a\n  call b\n}\nservice a\nservice b\nservice c\n\ndata x\n")
-    val after                             = Models.model("actor user {\n  call a\n  call b : x\n  call c\n}\nservice a\nservice b\nservice c\n\ndata x\n")
+    val before                            = Models.model("actor user {\n  call a\n  call b\n}\nservice a\nservice b\nservice c\n")
+    val after                             = Models.model("actor user {\n  call a\n  call b via proxy\n  call c\n}\nservice a\nservice b\nservice c\n")
     val json                              = data(Viewer.page(after, Models.evidence(""), Some(before)))
     def starts(key: String): List[String] = List("a", "b", "c").flatMap { t =>
       s"\"id\":\"user call $t\",.*?\"$key\":\\{\"d\":\"M([^ ]+) ".r.findFirstMatchIn(json).map(_.group(1))
@@ -294,22 +291,19 @@ class ViewerSuite extends munit.FunSuite {
   test("each edge carries the rules of the head it breaks, found from the model alone, and none without rules") {
     val model = Models.model(
       """service orders {
-        |  call carrier : customer
-        |  call payments : card
-        |  write orders-db : customer
+        |  call carrier
+        |  call payments
+        |  write orders-db
         |}
         |service shipping {
-        |  call carrier : customer
+        |  call carrier
         |}
         |store orders-db
         |external carrier outside
         |external payments outside
         |
-        |data card sensitive payment
-        |data customer sensitive pii
-        |
-        |rule no call to any external carrying any pii except from shipping to carrier
-        |rule no edge from orders carrying any pii except to orders-db
+        |rule no call to any external except from shipping to carrier except to payments
+        |rule no edge from orders except to orders-db, payments
         |""".stripMargin
     )
     // No evidence and no repository: the rules are evaluated on the model.
@@ -317,7 +311,7 @@ class ViewerSuite extends munit.FunSuite {
     assertEquals(
       breaks(json, "orders call carrier"),
       Some(
-        """["rule no call to any external carrying any pii except from shipping to carrier","rule no edge from orders carrying any pii except to orders-db"]"""
+        """["rule no call to any external except from shipping to carrier except to payments","rule no edge from orders except to orders-db, payments"]"""
       )
     )
     assertEquals(breaks(json, "orders call payments"), Some("[]"))
@@ -458,5 +452,119 @@ class ViewerSuite extends munit.FunSuite {
     val model    = Models.model("store db on mysql\n")
     val evidence = Models.evidence("store db {\n  at deploy.yaml | db:\n  on mysql known | the console\n  on postgres known | the old console\n}\n")
     assert(data(Viewer.page(model, evidence)).contains(""""techAnchors":[{"known":"the console"}]"""))
+  }
+
+  // Whether the layout under `key` draws the node or the edge with this id, which the page then finds in its own fields.
+  private def drawnAt(json: String, id: String, key: String): Boolean =
+    s""""id":${Pattern.quote(str(id))},"(?:kind|src)":(?:[^{}]|\\{[^{}]*\\})*?"$key":(null|\\{)""".r
+      .findFirstMatchIn(json)
+      .fold(fail(s"no $id in $json"))(_.group(1) != "null")
+
+  // Whether the layout under `key` draws the bundle with this id, whose fields follow its edges.
+  private def bundleAt(json: String, id: String, key: String): Boolean =
+    s""""id":${Pattern.quote(str(id))},"name":[^{}]*?"edges":\\[.*?\\}\\],(?:"\\w+":(?:null|\\{[^{}]*\\}),)*?"$key":(null|\\{)""".r
+      .findFirstMatchIn(json)
+      .fold(fail(s"no $id in $json"))(_.group(1) != "null")
+
+  private val outside = "external a outside\nexternal b outside\nexternal c outside\nexternal d outside\n"
+
+  test("three or more outside externals that the same nodes reach in the same ways, and nothing else touches, are drawn as one node") {
+    val model = Models.model(
+      "service api {\n  call a\n  call b\n  call c\n  call d\n}\nservice web {\n  call d\n}\n" + outside
+    )
+    val json  = data(Viewer.page(model, Models.evidence("")))
+    assert(
+      json.contains(
+        """"bundles":[{"id":"+3 a","name":"3 outside systems","members":["a","b","c"],"edges":[{"id":"api call +3 a","src":"api","kind":"call",""" +
+          """"tgt":"+3 a","members":["api call a","api call b","api call c"],"planned":false,"h":{"d":"M"""
+      ),
+      json
+    )
+    List("h", "v").foreach { key =>
+      assert(!drawnAt(json, "a", key) && !drawnAt(json, "api call a", key), key)
+      // d is also reached by web, so it stays a node of its own.
+      assert(drawnAt(json, "d", key) && drawnAt(json, "api call d", key) && drawnAt(json, "web call d", key), key)
+      assert(json.contains(s""""edges":[{"id":"api call +3 a"""), json)
+    }
+    // Each external is still in the page with its own edges, for the bundle's panel.
+    assert(json.contains(""""id":"api call b","src":"api","kind":"call","tgt":"b","planned":false,"via":null,"anchors":[]"""), json)
+  }
+
+  test("two alike externals, or externals reached by different nodes, with edges of their own or in a group, are not bundled") {
+    val two     = Models.model("service api {\n  call a\n  call b\n}\nexternal a outside\nexternal b outside\n")
+    val apart   = Models.model("service api {\n  call a\n  call b\n}\nservice web {\n  call c\n  call d\n}\n" + outside)
+    val acting  = Models.model(
+      "service api {\n  call a\n  call b\n  call c\n}\n" + outside.replace("external c outside\n", "external c outside {\n  call d\n}\n")
+    )
+    val grouped = Models.model("service api {\n  call a\n  call b\n  call c\n}\n" + outside + "group vendors {\n  member c\n}\n")
+    val kinds   = Models.model("service api {\n  call a\n  call b\n  call c\n}\nservice web {\n  call a\n  call b\n}\n" + outside)
+    List(two, apart, acting, grouped, kinds).foreach(m => assert(!data(Viewer.page(m, Models.evidence(""))).contains("bundles"), m))
+  }
+
+  test("the Change tab bundles only the externals that the change leaves as they were, with all their edges") {
+    val base = Models.model("service api {\n  call a\n  call b\n  call c\n  call d\n  call e\n}\n" + outside + "external e outside\n")
+    // d's call goes through a proxy, e goes and f arrives.
+    val head =
+      Models.model("service api {\n  call a\n  call b\n  call c\n  call d via proxy\n  call f\n}\n" + outside + "external f outside\n")
+    val json = data(Viewer.page(head, Models.evidence(""), Some(base)))
+    assert(json.contains(""""bundles":[{"id":"+5 a","name":"5 outside systems","members":["a","b","c","d","f"],"""), json)
+    assert(json.contains("""{"id":"+3 a","name":"3 outside systems","members":["a","b","c"],"""), json)
+    // The Map draws the head's bundle, and the Change tab its own, beside what the change touched.
+    assert(bundleAt(json, "+5 a", "h") && bundleAt(json, "+5 a", "v") && !bundleAt(json, "+5 a", "hc") && !bundleAt(json, "+5 a", "vc"))
+    assert(!bundleAt(json, "+3 a", "h") && !bundleAt(json, "+3 a", "v") && bundleAt(json, "+3 a", "hc") && bundleAt(json, "+3 a", "vc"))
+    List("d", "e", "f", "api call d", "api call e", "api call f").foreach(id => assert(drawnAt(json, id, "hc") && drawnAt(json, id, "vc"), id))
+    List("a", "api call a").foreach(id => assert(!drawnAt(json, id, "hc") && !drawnAt(json, id, "h"), id))
+  }
+
+  // The label the Map draws for the node with this id, when it isn't its name or id.
+  private def label(json: String, id: String): Option[String] =
+    s""""id":${Pattern.quote(str(id))},"kind":[^{}]*?("label":"([^"]*)"|"h":)""".r.findFirstMatchIn(json).flatMap(m => Option(m.group(2)))
+
+  test("a service, job, store or channel with no name and a dotted id is drawn as its last segment, and the layout makes room for that") {
+    val model = Models.model(
+      "service net.example.orders.domain.Order {\n  publish net.example.orders.sagas.CreateOrderSaga-reply\n}\nchannel net.example.orders.sagas.CreateOrderSaga-reply\n" +
+        "service plain\nservice net.example.Named as Billing\njob batch.nightly\nstore db.main\n"
+    )
+    val json  = data(Viewer.page(model, Models.evidence("")))
+    assertEquals(label(json, "net.example.orders.domain.Order"), Some("Order"))
+    assertEquals(label(json, "net.example.orders.sagas.CreateOrderSaga-reply"), Some("CreateOrderSaga-reply"))
+    assertEquals(label(json, "batch.nightly"), Some("nightly"))
+    assertEquals(label(json, "db.main"), Some("main"))
+    assertEquals(label(json, "plain"), None)
+    assertEquals(label(json, "net.example.Named"), None)
+    // The id stays the node's id, with no name, and the glyph is as wide as the label needs.
+    assert(json.contains(""""id":"net.example.orders.domain.Order","kind":"service","name":null,"""), json)
+    val hw    = s""""id":"net.example.orders.domain.Order",.*?"h":\\{"x":[-\\d.]+,"y":[-\\d.]+,"hw":([\\d.]+)""".r
+      .findFirstMatchIn(json)
+      .map(_.group(1).toDouble)
+    assertEquals(hw, Some(Shapes.of(wiremap.model.NodeKind.Service, "Order", Mode.Wide).halfWidth))
+    // Without dots, a node is as it was.
+    val flat  = Models.model("service plain {\n  call other\n}\nservice other\n")
+    assert(!data(Viewer.page(flat, Models.evidence(""))).contains("\"label\""))
+  }
+
+  test("nodes whose last segments are alike take more of them until their labels differ, from each other and from other nodes' labels") {
+    val model = Models.model(
+      "service net.a.b.Order\nstore net.c.b.Order\nservice org.x.Payment\nservice Payment\njob org.y.Shipping\nservice z.Ship as Shipping\n" +
+        "channel p.q.Event\nchannel q.Event\nexternal Refund outside\nservice org.Refund\n"
+    )
+    val json  = data(Viewer.page(model, Models.evidence("")))
+    assertEquals(label(json, "net.a.b.Order"), Some("a.b.Order"))
+    assertEquals(label(json, "net.c.b.Order"), Some("c.b.Order"))
+    // A label also keeps apart from the id of a node with no dots and from a name.
+    assertEquals(label(json, "org.x.Payment"), Some("x.Payment"))
+    assertEquals(label(json, "org.y.Shipping"), Some("y.Shipping"))
+    assertEquals(label(json, "org.Refund"), None)
+    // Both would be Event, then q.Event, so each keeps its whole id.
+    assertEquals(label(json, "p.q.Event"), None)
+    assertEquals(label(json, "q.Event"), None)
+  }
+
+  test("externals keep their dotted ids, which are hosts") {
+    val model = Models.model(
+      "service api {\n  call api.example.com\n  call accounts.google.com\n}\nexternal api.example.com outside\nexternal accounts.google.com outside\n"
+    )
+    val json  = data(Viewer.page(model, Models.evidence("")))
+    assert(!json.contains("\"label\""), json)
   }
 }

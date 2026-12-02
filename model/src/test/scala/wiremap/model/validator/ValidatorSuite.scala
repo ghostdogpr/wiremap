@@ -7,11 +7,9 @@ class ValidatorSuite extends munit.FunSuite {
 
   private val baseModel =
     """service a {
-      |  call b : x
+      |  call b
       |}
       |service b
-      |
-      |data x
       |""".stripMargin
 
   private val baseEvidence =
@@ -85,9 +83,9 @@ class ValidatorSuite extends munit.FunSuite {
 
   test("a file that is not in canonical form names the first line that differs") {
     assertEquals(
-      check(baseModel.replace("call b : x", "call b: x"), baseEvidence.replace("}\nservice b", "}\n\nservice b")),
+      check(baseModel.replace("call b", "call  b"), baseEvidence.replace("}\nservice b", "}\n\nservice b")),
       List(
-        m(2, "not in canonical form (wiremap fmt fixes it): expected `  call b : x`"),
+        m(2, "not in canonical form (wiremap fmt fixes it): expected `  call b`"),
         e(5, "not in canonical form (wiremap fmt fixes it): expected `service b {`")
       )
     )
@@ -97,9 +95,9 @@ class ValidatorSuite extends munit.FunSuite {
     )
     assertEquals(
       check(baseModel.stripSuffix("\n"), baseEvidence),
-      List(m(6, "not in canonical form (wiremap fmt fixes it): expected the line to end with LF"))
+      List(m(4, "not in canonical form (wiremap fmt fixes it): expected the line to end with LF"))
     )
-    assertEquals(check(baseModel + "\n", baseEvidence), List(m(7, "not in canonical form (wiremap fmt fixes it): expected the end of the file")))
+    assertEquals(check(baseModel + "\n", baseEvidence), List(m(5, "not in canonical form (wiremap fmt fixes it): expected the end of the file")))
     assertEquals(
       check(baseModel.replace("service b\n", "service b {\n}\n"), baseEvidence),
       List(m(4, "not in canonical form (wiremap fmt fixes it): expected `service b`"))
@@ -111,13 +109,10 @@ class ValidatorSuite extends munit.FunSuite {
   test("an id is declared once in each namespace") {
     val model    =
       """service a {
-        |  call b : x
+        |  call b
         |}
         |service b
         |store a
-        |
-        |data x
-        |data x
         |
         |group a {
         |  member a
@@ -131,8 +126,7 @@ class ValidatorSuite extends munit.FunSuite {
       check(model, evidence),
       List(
         m(5, "node `a` is already declared on line 1"),
-        m(8, "data `x` is already declared on line 7"),
-        m(13, "group `a` is already declared on line 10")
+        m(10, "group `a` is already declared on line 7")
       )
     )
   }
@@ -140,12 +134,10 @@ class ValidatorSuite extends munit.FunSuite {
   test("every referenced id is declared") {
     val model    =
       """service a {
-        |  call b : x
-        |  call c : y
+        |  call b
+        |  call c
         |}
         |service b
-        |
-        |data x from z
         |
         |group g {
         |  member a
@@ -153,7 +145,7 @@ class ValidatorSuite extends munit.FunSuite {
         |  group h
         |}
         |
-        |rule no edge from e, group k to b carrying w except to f
+        |rule no edge from e, group k to b except to f
         |""".stripMargin
     val evidence =
       """service a {
@@ -180,15 +172,12 @@ class ValidatorSuite extends munit.FunSuite {
       check(model, evidence),
       List(
         m(3, "undeclared node `c`"),
-        m(3, "undeclared data `y`"),
         m(3, "`a call c` has no anchor in wiremap/evidence.txt"),
-        m(7, "undeclared data `z`"),
-        m(11, "undeclared node `d`"),
-        m(12, "undeclared group `h`"),
-        m(15, "undeclared node `e`"),
-        m(15, "undeclared group `k`"),
-        m(15, "undeclared node `f`"),
-        m(15, "undeclared data `w`"),
+        m(9, "undeclared node `d`"),
+        m(10, "undeclared group `h`"),
+        m(13, "undeclared node `e`"),
+        m(13, "undeclared group `k`"),
+        m(13, "undeclared node `f`"),
         e(4, "undeclared node `d`"),
         e(9, "undeclared node `c`"),
         e(15, "undeclared node `d`"),
@@ -200,24 +189,19 @@ class ValidatorSuite extends munit.FunSuite {
   test("a list does not repeat an item") {
     val model =
       """service a {
-        |  call b : x, x
+        |  call b
         |}
         |service b
         |
-        |data x from y, y
-        |data y
-        |
-        |rule no consume, consume from a, a carrying x, x except from b, b
+        |rule no consume, consume from a, a except from b, b to any store, any store
         |""".stripMargin
     assertEquals(
       check(model, baseEvidence),
       List(
-        m(2, "`x` is listed twice"),
-        m(6, "`y` is listed twice"),
-        m(9, "`consume` is listed twice"),
-        m(9, "`a` is listed twice"),
-        m(9, "`b` is listed twice"),
-        m(9, "`x` is listed twice")
+        m(6, "`consume` is listed twice"),
+        m(6, "`a` is listed twice"),
+        m(6, "`b` is listed twice"),
+        m(6, "`any store` is listed twice")
       )
     )
   }
@@ -236,17 +220,15 @@ class ValidatorSuite extends munit.FunSuite {
   test("an edge to or from a planned node is planned") {
     val model    =
       """service a {
-        |  call b : x
-        |  call c : x
-        |  call d planned : x
+        |  call b
+        |  call c
+        |  call d planned
         |}
         |service b
         |service c planned {
-        |  call b : x
+        |  call b
         |}
         |service d
-        |
-        |data x
         |""".stripMargin
     val evidence = baseEvidence + "service c {\n  call b at src/a.go | b.New()\n}\nservice d {\n  at deploy.yaml | d:\n}\n"
     assertEquals(
@@ -272,7 +254,7 @@ class ValidatorSuite extends munit.FunSuite {
   }
 
   test("a planned node or edge has no anchors") {
-    val model = "service a {\n  call b planned : x\n}\nservice b planned\n\ndata x\n"
+    val model = "service a {\n  call b planned\n}\nservice b planned\n"
     assertEquals(
       check(model, baseEvidence),
       List(e(3, "`a call b` cannot have anchors: it is planned"), e(6, "`b` cannot have anchors: it is planned"))
@@ -328,7 +310,7 @@ class ValidatorSuite extends munit.FunSuite {
 
   test("a name spells its id with capitals added and the id's -, _ and . removed, and needs no anchor") {
     val model    =
-      "service a {\n  call b : x\n}\nservice b\nservice ma-in_v2.x as MaInV2X\nservice ñu as Ñu planned\nexternal pay.api as PayAPI outside\n\ndata x\n"
+      "service a {\n  call b\n}\nservice b\nservice ma-in_v2.x as MaInV2X\nservice ñu as Ñu planned\nexternal pay.api as PayAPI outside\n"
     val evidence = baseEvidence + "service ma-in_v2.x {\n  at deploy.yaml | c:\n}\n"
     assertEquals(check(model, evidence), Nil)
   }
@@ -358,8 +340,8 @@ class ValidatorSuite extends munit.FunSuite {
 
   test("a tech is one lowercase word, on a service, a store or a channel, and an external or an actor has none") {
     val model    =
-      "service a {\n  call b : x\n}\nservice b on go\nservice g on c-sharp planned\nservice h on 2go planned\nstore c on Postgres\n" +
-        "channel e on kafka outside\nexternal f on rest outside\nactor u on human\n\ndata x\n"
+      "service a {\n  call b\n}\nservice b on go\nservice g on c-sharp planned\nservice h on 2go planned\nstore c on Postgres\n" +
+        "channel e on kafka outside\nexternal f on rest outside\nactor u on human\n"
     val evidence = baseEvidence.replace("  at deploy.yaml | b:\n", "  at deploy.yaml | b:\n  on go at go.mod | go 1.22\n") +
       "store c {\n  at deploy.yaml | c:\n  on Postgres at deploy.yaml | c:\n}\n"
     assertEquals(
@@ -375,8 +357,8 @@ class ValidatorSuite extends munit.FunSuite {
   }
 
   test("a tech has one or two anchors that repeat it, and an outside or planned node's tech has none") {
-    val model    = "service a {\n  call b : x\n}\nservice b on go\nservice c on scala\nservice p on go planned\nstore d\nstore s on redis\n" +
-      "channel o on kafka outside\n\ndata x\n"
+    val model    = "service a {\n  call b\n}\nservice b on go\nservice c on scala\nservice p on go planned\nstore d\nstore s on redis\n" +
+      "channel o on kafka outside\n"
     val evidence =
       """service a {
         |  at deploy.yaml | a:
@@ -425,7 +407,7 @@ class ValidatorSuite extends munit.FunSuite {
 
   test("a channel starts no edges, and no edge but a call targets its source") {
     val model    =
-      "service a {\n  call a\n  call b : x\n}\nservice b\nstore c {\n  write c\n}\nchannel d {\n  call b\n  publish d\n}\n\ndata x\n"
+      "service a {\n  call a\n  call b\n}\nservice b\nstore c {\n  write c\n}\nchannel d {\n  call b\n  publish d\n}\n"
     val evidence = baseEvidence.replace("  call b at", "  call a at src/a.go | b.New()\n  call b at") +
       "store c {\n  at deploy.yaml | c:\n  write c at src/a.go | c.New()\n}\n" +
       "channel d {\n  at deploy.yaml | d:\n  call b at src/a.go | b.New()\n  publish d at src/a.go | d.New()\n}\n"
@@ -441,7 +423,7 @@ class ValidatorSuite extends munit.FunSuite {
   }
 
   test("only a service calls itself: not an external, and not an actor, which is no call's target") {
-    val model    = "service a {\n  call b : x\n}\nservice b\nexternal e outside {\n  call e\n}\nactor u {\n  call u\n}\n\ndata x\n"
+    val model    = "service a {\n  call b\n}\nservice b\nexternal e outside {\n  call e\n}\nactor u {\n  call u\n}\n"
     val evidence = baseEvidence + "external e {\n  call e known | a webhook\n}\nactor u {\n  call u known | a person\n}\n"
     assertEquals(
       check(model, evidence),
@@ -452,7 +434,7 @@ class ValidatorSuite extends munit.FunSuite {
   test("a job starts edges like a service, may have a tech, and is no edge's target, its own included") {
     val model    =
       """service a {
-        |  call b : x
+        |  call b
         |  call j
         |}
         |service b
@@ -466,8 +448,6 @@ class ValidatorSuite extends munit.FunSuite {
         |  read j
         |}
         |channel d
-        |
-        |data x
         |
         |rule no write from any job on sql to c except from j
         |""".stripMargin
@@ -495,18 +475,18 @@ class ValidatorSuite extends munit.FunSuite {
   }
 
   test("a call to its own node is anchored, planned and checked against rules like any call") {
-    val model    = "service a {\n  call a : x\n  call b : x\n}\nservice b {\n  call b planned\n}\n\ndata x\n"
+    val model    = "service a {\n  call a\n  call b\n}\nservice b {\n  call b planned\n}\n"
     assertEquals(check(model, baseEvidence), List(m(2, "`a call a` has no anchor in wiremap/evidence.txt")))
     val anchored = baseEvidence.replace("  call b at", "  call a at src/a.go | b.New()\n  call b at")
     assertEquals(check(model, anchored), Nil)
     assertEquals(
       check(model + "\nrule no call from a to a\n", anchored),
-      List(m(2, "a call a breaks `rule no call from a to a` (line 11)\n  at src/a.go | b.New() (wiremap/evidence.txt:3)"))
+      List(m(2, "a call a breaks `rule no call from a to a` (line 9)\n  at src/a.go | b.New() (wiremap/evidence.txt:3)"))
     )
   }
 
   test("a node has one edge per kind and target, and never a read and a write to one store") {
-    val model    = "service a {\n  call b : x\n  call b\n  read c\n  write c\n}\nservice b\nstore c\n\ndata x\n"
+    val model    = "service a {\n  call b\n  call b\n  read c\n  write c\n}\nservice b\nstore c\n"
     val evidence = baseEvidence.replace("}\nservice b", "  read c at src/a.go | c.New()\n  write c at src/a.go | c.New()\n}\nservice b") +
       "store c {\n  at deploy.yaml | c:\n}\n"
     assertEquals(
@@ -518,46 +498,8 @@ class ValidatorSuite extends munit.FunSuite {
   // Via
 
   test("a via is not a node") {
-    assertEquals(check(baseModel.replace("call b : x", "call b via b : x"), baseEvidence), List(m(2, "via `b` is a node")))
-    assertEquals(check(baseModel.replace("call b : x", "call b via gateway : x"), baseEvidence), Nil)
-  }
-
-  // Data
-
-  test("a schema points to a file in the repository that holds its name") {
-    val model = baseModel
-      .replace("call b : x", "call b : w, x, y, z")
-      .replace(
-        "data x\n",
-        "data w schema api/w.yaml#W\ndata x schema api/missing.proto\ndata y schema ../y.sql\ndata z schema api/w.yaml#Zed\n"
-      )
-    assertEquals(
-      check(model, baseEvidence, "api/w.yaml" -> "W:\n"),
-      List(
-        m(7, "schema `api/missing.proto` does not exist"),
-        m(8, "schema `../y.sql` has an empty, . or .. segment"),
-        m(9, "`Zed` does not appear in `api/w.yaml`")
-      )
-    )
-  }
-
-  test("data is not derived from itself") {
-    val model = baseModel.replace("data x\n", "data self from self, x\ndata x from y\ndata y from z\ndata z from x\n")
-    assertEquals(
-      check(model, baseEvidence),
-      List(
-        m(6, "data `self` is derived from itself"),
-        m(6, "data `self` is carried by no edge and named in no other entry's `from`"),
-        m(7, "data `x` is derived from itself"),
-        m(8, "data `y` is derived from itself"),
-        m(9, "data `z` is derived from itself")
-      )
-    )
-  }
-
-  test("every data entry is carried by an edge or derived into another") {
-    val model = baseModel.replace("data x\n", "data source\ndata unused\ndata x from source\n")
-    assertEquals(check(model, baseEvidence), List(m(7, "data `unused` is carried by no edge and named in no other entry's `from`")))
+    assertEquals(check(baseModel.replace("call b", "call b via b"), baseEvidence), List(m(2, "via `b` is a node")))
+    assertEquals(check(baseModel.replace("call b", "call b via gateway"), baseEvidence), Nil)
   }
 
   // Groups
@@ -570,7 +512,7 @@ class ValidatorSuite extends munit.FunSuite {
     val groups = "group g {\n  member a\n  member a\n  group h\n  group h\n}\ngroup h {\n  member b\n}\n"
     assertEquals(
       check(withGroups(groups), groupEvidence("g", "h")),
-      List(m(10, "member `a` is already listed on line 9"), m(12, "group `h` is already listed on line 11"))
+      List(m(8, "member `a` is already listed on line 7"), m(10, "group `h` is already listed on line 9"))
     )
   }
 
@@ -578,7 +520,7 @@ class ValidatorSuite extends munit.FunSuite {
     val groups = "group g {\n  member a\n  group h\n}\ngroup h {\n  member b\n  group g\n}\n"
     assertEquals(
       check(withGroups(groups), groupEvidence("g", "h")),
-      List(m(8, "group `g` is inside itself"), m(12, "group `h` is inside itself"))
+      List(m(6, "group `g` is inside itself"), m(10, "group `h` is inside itself"))
     )
   }
 
@@ -586,7 +528,7 @@ class ValidatorSuite extends munit.FunSuite {
     val groups = "group empty\ngroup outer {\n  group empty\n}\n"
     assertEquals(
       check(withGroups(groups), groupEvidence("empty", "outer")),
-      List(m(8, "group `empty` has no nodes"), m(9, "group `outer` has no nodes"))
+      List(m(6, "group `empty` has no nodes"), m(7, "group `outer` has no nodes"))
     )
   }
 
@@ -606,7 +548,7 @@ class ValidatorSuite extends munit.FunSuite {
     val groups = "group inner {\n  member a\n}\ngroup middle {\n  group inner\n}\ngroup outer {\n  member a\n  member b\n  group middle\n}\n"
     assertEquals(
       check(withGroups(groups), groupEvidence("inner", "middle", "outer")),
-      List(m(15, "`a` is a member of `outer` and also a node of the group `middle` inside it"))
+      List(m(13, "`a` is a member of `outer` and also a node of the group `middle` inside it"))
     )
   }
 
@@ -616,28 +558,25 @@ class ValidatorSuite extends munit.FunSuite {
     val rules = "\nrule no call, read, publish, consume from b\nrule no read, write from b\n"
     assertEquals(
       check(baseModel + rules, baseEvidence),
-      List(m(8, "a rule that matches every kind must be written `edge`"), m(9, "a rule cannot list both read and write; read also matches writes"))
+      List(m(6, "a rule that matches every kind must be written `edge`"), m(7, "a rule cannot list both read and write; read also matches writes"))
     )
   }
 
   test("a rule's except clauses differ") {
     val rules = "\nrule no call from a except from a, b to b except from a, b to b except to b\n"
-    assertEquals(check(baseModel + rules, baseEvidence), List(m(8, "the clause `except from a, b to b` repeats another one")))
+    assertEquals(check(baseModel + rules, baseEvidence), List(m(6, "the clause `except from a, b to b` repeats another one")))
   }
 
   private val ruleModel =
     """service a {
-      |  call api.pay.example.com : card
-      |  call b planned : profile
-      |  write c : profile
+      |  call api.pay.example.com
+      |  call b planned
+      |  write c
       |}
       |service b
       |store c
       |store d
       |external api.pay.example.com outside
-      |
-      |data card sensitive payment
-      |data profile sensitive pii
       |
       |group inner {
       |  member c
@@ -678,7 +617,7 @@ class ValidatorSuite extends munit.FunSuite {
   test("a rule passes when no edge breaks it") {
     assertEquals(
       rules(
-        "rule no call to any external carrying any pii",
+        "rule no call to any external except from a",
         "rule no write from b",
         "rule no edge to group outer except from a",
         "rule no consume"
@@ -693,38 +632,38 @@ class ValidatorSuite extends munit.FunSuite {
       List(
         m(
           4,
-          "a write c breaks `rule no read to group outer` (line 22)\n  at src/a.go | c.New() (wiremap/evidence.txt:4)\n  known | the grant is made by the platform team (wiremap/evidence.txt:5)"
+          "a write c breaks `rule no read to group outer` (line 19)\n  at src/a.go | c.New() (wiremap/evidence.txt:4)\n  known | the grant is made by the platform team (wiremap/evidence.txt:5)"
         )
       )
     )
   }
 
   test("write in a rule doesn't match reads") {
-    val model = ruleModel.replace("write c : profile", "read c : profile")
+    val model = ruleModel.replace("write c", "read c")
     assertEquals(check(model + "\nrule no write to c\n", ruleEvidence.replace("write c", "read c")), Nil)
   }
 
-  test("a rule selects by kind and sensitivity, and planned edges count") {
+  test("a rule selects by kind and target, and planned edges count") {
     assertEquals(
-      rules("rule no call to any service carrying any pii", "rule no edge from a carrying card except to c"),
+      rules("rule no call to any service", "rule no edge from a except to b, c"),
       List(
         m(
           2,
-          "a call api.pay.example.com breaks `rule no edge from a carrying card except to c` (line 23)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
+          "a call api.pay.example.com breaks `rule no edge from a except to b, c` (line 20)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
         ),
-        m(3, "a call b breaks `rule no call to any service carrying any pii` (line 22)\n  planned, no anchors")
+        m(3, "a call b breaks `rule no call to any service` (line 19)\n  planned, no anchors")
       )
     )
   }
 
   test("violations are the edges check reports as breaking rules, found from the model alone, rule by rule") {
-    val lines = List("rule no call to any service carrying any pii", "rule no edge from a carrying card except to c", "rule no read to group outer")
+    val lines = List("rule no call to any service", "rule no edge from a except to b, c", "rule no read to group outer")
     val model = Wiremap.parseModel(ruleModel + "\n" + lines.mkString("\n") + "\n").fold(p => fail(p.toString), identity)
     assertEquals(
       Wiremap.violations(model).map(v => s"${v.source.value} ${v.edge.kind.keyword} ${v.edge.target.value} / ${Wiremap.formatRule(v.rule)}"),
       List(
-        "a call b / rule no call to any service carrying any pii",
-        "a call api.pay.example.com / rule no edge from a carrying card except to c",
+        "a call b / rule no call to any service",
+        "a call api.pay.example.com / rule no edge from a except to b, c",
         "a write c / rule no read to group outer"
       )
     )
@@ -750,10 +689,10 @@ class ValidatorSuite extends munit.FunSuite {
       List(
         m(
           4,
-          "a write c breaks `rule no read to any store on postgres except from any service on python` (line 24)\n  at src/a.go | c.New() (wiremap/evidence.txt:5)\n  known | the grant is made by the platform team (wiremap/evidence.txt:6)"
+          "a write c breaks `rule no read to any store on postgres except from any service on python` (line 21)\n  at src/a.go | c.New() (wiremap/evidence.txt:5)\n  known | the grant is made by the platform team (wiremap/evidence.txt:6)"
         ),
-        m(23, "`any actor on human` selects nothing; only services, jobs, stores and channels have `on`"),
-        m(26, techShape("Postgres"))
+        m(20, "`any actor on human` selects nothing; only services, jobs, stores and channels have `on`"),
+        m(23, techShape("Postgres"))
       )
     )
   }
@@ -764,17 +703,11 @@ class ValidatorSuite extends munit.FunSuite {
       List(
         m(
           2,
-          "a call api.pay.example.com breaks `rule no edge from a except from b except to c` (line 22)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
+          "a call api.pay.example.com breaks `rule no edge from a except from b except to c` (line 19)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
         ),
-        m(3, "a call b breaks `rule no edge from a except from b except to c` (line 22)\n  planned, no anchors")
+        m(3, "a call b breaks `rule no edge from a except from b except to c` (line 19)\n  planned, no anchors")
       )
     )
-  }
-
-  test("a sensitivity selects only the entries marked with it, not those derived from them") {
-    val model =
-      ruleModel.replace("call b planned : profile", "call b planned : derived").replace("data profile", "data derived from profile\ndata profile")
-    assertEquals(check(model + "\nrule no call carrying any pii\n", ruleEvidence), Nil)
   }
 
   test("an except clause with both parts needs both to match") {
@@ -783,11 +716,11 @@ class ValidatorSuite extends munit.FunSuite {
       List(
         m(
           2,
-          "a call api.pay.example.com breaks `rule no edge from a except from a to b` (line 22)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
+          "a call api.pay.example.com breaks `rule no edge from a except from a to b` (line 19)\n  known | the endpoint is set in the console (wiremap/evidence.txt:3)"
         ),
         m(
           4,
-          "a write c breaks `rule no edge from a except from a to b` (line 22)\n  at src/a.go | c.New() (wiremap/evidence.txt:4)\n  known | the grant is made by the platform team (wiremap/evidence.txt:5)"
+          "a write c breaks `rule no edge from a except from a to b` (line 19)\n  at src/a.go | c.New() (wiremap/evidence.txt:4)\n  known | the grant is made by the platform team (wiremap/evidence.txt:5)"
         )
       )
     )
@@ -832,7 +765,7 @@ class ValidatorSuite extends munit.FunSuite {
   }
 
   test("an edge has one or two anchors, at and known mixed") {
-    val model    = "service a {\n  call b : x\n  call c\n  call d\n}\nservice b\nservice c\nservice d\n\ndata x\n"
+    val model    = "service a {\n  call b\n  call c\n  call d\n}\nservice b\nservice c\nservice d\n"
     val evidence =
       """service a {
         |  at deploy.yaml | a:
@@ -864,8 +797,8 @@ class ValidatorSuite extends munit.FunSuite {
     assertEquals(
       check(model, evidence),
       List(
-        m(10, "member `a` of group `bare` has no member anchor, and the group has no anchor of its own"),
-        m(14, "member `b` of group `listed` has no member anchor, and the group has no anchor of its own"),
+        m(8, "member `a` of group `bare` has no member anchor, and the group has no anchor of its own"),
+        m(12, "member `b` of group `listed` has no member anchor, and the group has no anchor of its own"),
         e(11, "planned member `p` cannot have a member anchor")
       )
     )
@@ -873,15 +806,15 @@ class ValidatorSuite extends munit.FunSuite {
 
   test("every group has at least one anchor, and an anchor for a nonmember or a planned member doesn't count") {
     val model   = withGroups("group inner {\n  member a\n}\ngroup outer {\n  group inner\n}\n")
-    assertEquals(check(model, groupEvidence("inner")), List(m(11, "group `outer` has no anchor in wiremap/evidence.txt")))
+    assertEquals(check(model, groupEvidence("inner")), List(m(9, "group `outer` has no anchor in wiremap/evidence.txt")))
     assertEquals(
       check(model, groupEvidence("inner") + "group outer {\n  member b known | the team page\n}\n"),
-      List(m(11, "group `outer` has no anchor in wiremap/evidence.txt"), e(13, "`b` is not a member of group `outer`"))
+      List(m(9, "group `outer` has no anchor in wiremap/evidence.txt"), e(13, "`b` is not a member of group `outer`"))
     )
     val planned = withGroups("group future {\n  member p\n}\n").replace("service b\n", "service b\nservice p planned\n")
     assertEquals(
       check(planned, baseEvidence + "\ngroup future {\n  member p known | the team page\n}\n"),
-      List(m(9, "group `future` has no anchor in wiremap/evidence.txt"), e(10, "planned member `p` cannot have a member anchor"))
+      List(m(7, "group `future` has no anchor in wiremap/evidence.txt"), e(10, "planned member `p` cannot have a member anchor"))
     )
   }
 
@@ -989,9 +922,9 @@ class ValidatorSuite extends munit.FunSuite {
   }
 
   test("a path that starts with / is relative to the git root, the nearest directory at or above the repository root that holds .git") {
-    val model    = baseModel.replace("data x\n", "data x schema /proto/x.proto#X\n")
+    val model    = baseModel
     val evidence = baseEvidence.replace("call b at src/a.go | b.New()", "call b at /shared/client.go | b.New()")
-    val files    = List("services/a/deploy.yaml" -> "a:\nb:\n", "shared/client.go" -> "b.New()\n", "proto/x.proto" -> "message X {}\n")
+    val files    = List("services/a/deploy.yaml" -> "a:\nb:\n", "shared/client.go" -> "b.New()\n")
     // With nothing above it, so that once its .git is removed no .git above the temporary directory takes its place.
     val git      = gitRepositoryIn(Fixture.detachedDirectory(), "services/a", model, evidence, files*)
     assertEquals(Wiremap.validate(git.resolve("services/a")).map(_.render), Nil)
@@ -1003,7 +936,6 @@ class ValidatorSuite extends munit.FunSuite {
     assertEquals(
       Wiremap.validate(git.resolve("services/a")).map(_.render),
       List(
-        m(6, "schema `/proto/x.proto` starts with /, but no directory at or above the repository root holds .git"),
         e(3, "`/shared/client.go` starts with /, but no directory at or above the repository root holds .git\n  at /shared/client.go | b.New()")
       )
     )
@@ -1033,10 +965,8 @@ class ValidatorSuite extends munit.FunSuite {
     val model    =
       """service billing
         |service orders outside {
-        |  call billing : invoice
+        |  call billing
         |}
-        |
-        |data invoice
         |""".stripMargin
     val evidence =
       """service billing {

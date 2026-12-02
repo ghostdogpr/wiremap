@@ -4,7 +4,7 @@
 
 Add the line your agent proposed after the first model to your `AGENTS.md` (or `CLAUDE.md`), and it updates the model with every change to the architecture:
 
-> A change to the architecture (a service, job, store, channel or external system, a call or connection between them, the data they exchange) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`.
+> A change to the architecture (a service, job, store, channel or external system, a call or connection between them) also updates `wiremap/`: use the wiremap skill's Update mode, then run `wiremap check`.
 
 Updates follow your [conventions](first-model.md#customize-the-extraction) too, and propose new ones when a change needs new choices.
 
@@ -35,12 +35,12 @@ It compares the model before and after the change and prints the report, ready f
 
 ### Added
 
-- `orders publish order-placed : customer, order`
+- `orders publish order-placed`
   - `at services/orders/events.go | Topic: "order-placed",`
-- `shipping call carrier : customer, order`
+- `shipping call carrier`
   - `at services/shipping/src/main/java/bookshop/shipping/CarrierClient.java | URI.create(config.carrierUrl())`
   - `at deploy/shipping.env | CARRIER_URL=https://api.carrier.example.com`
-- `shipping consume order-placed : customer, order`
+- `shipping consume order-placed`
   - `at services/shipping/src/main/java/bookshop/shipping/OrderListener.java | @KafkaListener(topics = "order-placed")`
 
 ## Groups
@@ -52,8 +52,8 @@ It compares the model before and after the change and prints the report, ready f
 ## Rules
 
 - added `rule no call from group fulfilment to group checkout`
-- added `rule no call to any external carrying any pii except from shipping to carrier`
-- removed `rule no call to any external carrying any pii`
+- added `rule no call to any external except from orders except from shipping to carrier`
+- removed `rule no call to any external except from orders`
 ```
 
 `wiremap report --link` ends the report with a link that opens the change in the viewer this site hosts: the change travels in the link itself, after its `#`, and never reaches a server. The report and the link both hold the anchors' snippets, lines copied from your code and configuration, so anyone you give them to can read those lines. Ask it to open the change in the viewer, and the Change tab plays it:
@@ -85,7 +85,7 @@ It writes the new nodes and edges as `planned`, with no anchors since nothing is
 
 ### Added
 
-- `notifications consume order-placed planned : customer, order`
+- `notifications consume order-placed planned`
 ```
 
 The Change tab draws planned nodes and edges dotted:

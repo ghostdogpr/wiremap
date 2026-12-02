@@ -7,7 +7,7 @@ import { useData, withBase } from 'vitepress'
 const props = defineProps({
   // the page in docs/public/demo/, without its extension: bookshop, or bookshop-violation, whose model breaks a rule
   page: { type: String, default: 'bookshop' },
-  // the viewer's route: map, data, change, or one of them with a node or data entry, such as map/shipping
+  // the viewer's route: map, change, or one of them with a node, such as map/shipping
   view: { type: String, default: 'map' },
   // the full screen link on the right under the frame, rather than on the left
   linkRight: { type: Boolean, default: false },

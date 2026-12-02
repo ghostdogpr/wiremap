@@ -1,9 +1,9 @@
 package wiremap.model
 
 /**
-  * The model file: its nodes with their edges, its data entries, groups and rules.
+  * The model file: its nodes with their edges, its groups and rules.
   */
-final case class Model(nodes: List[Node], data: List[DataEntry], groups: List[Group], rules: List[Rule], trailingComments: List[String])
+final case class Model(nodes: List[Node], groups: List[Group], rules: List[Rule], trailingComments: List[String])
 
 /**
   * The id of a node.
@@ -23,16 +23,6 @@ opaque type GroupId = String
 object GroupId {
   def apply(value: String): GroupId         = value
   extension (id: GroupId) def value: String = id
-}
-
-/**
-  * The id of a data entry.
-  */
-opaque type DataId = String
-
-object DataId {
-  def apply(value: String): DataId         = value
-  extension (id: DataId) def value: String = id
 }
 
 /**
@@ -56,15 +46,6 @@ enum EdgeKind(val keyword: String) {
   case Write   extends EdgeKind("write")
   case Publish extends EdgeKind("publish")
   case Consume extends EdgeKind("consume")
-}
-
-/**
-  * How sensitive a data entry is.
-  */
-enum Sensitivity(val keyword: String) {
-  case Secret  extends Sensitivity("secret")
-  case Payment extends Sensitivity("payment")
-  case Pii     extends Sensitivity("pii")
 }
 
 /**
@@ -99,27 +80,9 @@ final case class Edge(
   target: NodeId,
   planned: Boolean,
   via: Option[String],
-  data: List[DataId],
   comments: List[String],
   line: Int
 )
-
-/**
-  * A data entry: a business entity that edges carry and stores keep.
-  */
-final case class DataEntry(
-  id: DataId,
-  schema: Option[Schema],
-  sensitivity: Option[Sensitivity],
-  from: List[DataId],
-  comments: List[String],
-  line: Int
-)
-
-/**
-  * A schema reference, written `path` or `path#name`.
-  */
-final case class Schema(path: String, name: Option[String])
 
 /**
   * A group: a named set of nodes that the repository states.
@@ -150,7 +113,6 @@ final case class Rule(
   kinds: RuleKinds,
   from: Option[::[NodeSelector]],
   to: Option[::[NodeSelector]],
-  carrying: Option[::[DataSelector]],
   exceptions: List[RuleException],
   comments: List[String],
   line: Int
@@ -171,14 +133,6 @@ enum NodeSelector {
   case Id(id: NodeId)
   case OfKind(kind: NodeKind, tech: Option[String])
   case InGroup(group: GroupId)
-}
-
-/**
-  * A selector of data entries in a rule: one entry, or every entry of a sensitivity.
-  */
-enum DataSelector {
-  case Id(id: DataId)
-  case OfLevel(level: Sensitivity)
 }
 
 /**

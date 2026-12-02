@@ -12,7 +12,7 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
 
   private val rules = Rules(model)
   import Rules.reachable
-  import rules.{data, edges, groupNodes, groups, nodes, subgroups}
+  import rules.{edges, groupNodes, groups, nodes, subgroups}
 
   private val nodeBlocks: Map[NodeId, List[NodeEvidence]]    = evidence.nodes.groupBy(_.id)
   private val groupBlocks: Map[GroupId, List[GroupEvidence]] = evidence.groups.groupBy(_.id)
@@ -21,7 +21,7 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
     evidence.nodes.flatMap(b => b.edges.map(a => ((b.id, a.kind, a.target), a.anchor))).groupMap(_._1)(_._2)
 
   def problems: List[Problem] =
-    namespaces ++ nodeProblems ++ edgeProblems ++ dataProblems ++ groupProblems ++ ruleProblems ++ evidenceProblems ++ anchorProblems
+    namespaces ++ nodeProblems ++ edgeProblems ++ groupProblems ++ ruleProblems ++ evidenceProblems ++ anchorProblems
 
   private def duplicates[A, K](items: List[A])(key: A => K, line: A => Int, problem: (A, Int) => Problem): List[Problem] =
     items
@@ -43,12 +43,8 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
   private def undeclaredGroup(id: GroupId, problem: String => Problem): List[Problem] =
     if (groups.contains(id)) Nil else List(problem(s"undeclared group `${id.value}`"))
 
-  private def undeclaredData(id: DataId, problem: String => Problem): List[Problem] =
-    if (data.contains(id)) Nil else List(problem(s"undeclared data `${id.value}`"))
-
   private def namespaces: List[Problem] =
     duplicates(model.nodes)(_.id, _.line, (n, first) => inModel(n.line, s"node `${n.id.value}` is already declared on line $first")) ++
-      duplicates(model.data)(_.id, _.line, (d, first) => inModel(d.line, s"data `${d.id.value}` is already declared on line $first")) ++
       duplicates(model.groups)(_.id, _.line, (g, first) => inModel(g.line, s"group `${g.id.value}` is already declared on line $first"))
 
   private def nodeProblems: List[Problem] =
@@ -92,28 +88,27 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
 
   private def edgeProblems: List[Problem] = {
     val perEdge = edges.flatMap { (source, edge) =>
-      val at       = inModel(edge.line, _)
-      val target   = nodes.get(edge.target)
-      val kind     = target.toList.flatMap { t =>
+      val at      = inModel(edge.line, _)
+      val target  = nodes.get(edge.target)
+      val kind    = target.toList.flatMap { t =>
         if (fits(edge.kind, t.kind)) Nil
         else List(at(s"a ${edge.kind.keyword} edge cannot target ${t.kind.keyword} `${t.id.value}`"))
       }
-      val planned  =
+      val planned =
         if (edge.planned) Nil
         else if (source.presence == Presence.Planned) List(at(s"an edge from planned node `${source.id.value}` must be planned"))
         else if (target.exists(_.presence == Presence.Planned)) List(at(s"an edge to planned node `${edge.target.value}` must be planned"))
         else Nil
-      val channel  = if (source.kind == NodeKind.Channel) List(at(s"channel `${source.id.value}` cannot start edges")) else Nil
-      val self     =
+      val channel = if (source.kind == NodeKind.Channel) List(at(s"channel `${source.id.value}` cannot start edges")) else Nil
+      val self    =
         if (edge.target != source.id) Nil
         else if (edge.kind != EdgeKind.Call)
           List(at(s"`${source.id.value}` has a ${edge.kind.keyword} edge to itself; only a call may target its own node"))
         // A call from any other kind but an external to itself already targets a kind that doesn't fit.
         else if (source.kind == NodeKind.External) List(at(s"external `${source.id.value}` calls itself; only a service may"))
         else Nil
-      val via      = edge.via.filter(v => nodes.contains(NodeId(v))).map(v => at(s"via `$v` is a node")).toList
-      val dataRefs = edge.data.flatMap(undeclaredData(_, at)) ++ repeats(edge.data, _.value, at)
-      undeclaredNode(edge.target, at) ++ kind ++ planned ++ channel ++ self ++ via ++ dataRefs
+      val via     = edge.via.filter(v => nodes.contains(NodeId(v))).map(v => at(s"via `$v` is a node")).toList
+      undeclaredNode(edge.target, at) ++ kind ++ planned ++ channel ++ self ++ via
     }
     val perNode = model.nodes.flatMap { n =>
       val twice     = duplicates(n.edges)(
@@ -129,27 +124,6 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
       twice ++ readWrite
     }
     perEdge ++ perNode
-  }
-
-  private def dataProblems: List[Problem] = {
-    val used = (edges.flatMap(_._2.data) ++ model.data.flatMap(o => o.from.filter(_ != o.id))).toSet
-    model.data.flatMap { d =>
-      val at     = inModel(d.line, _)
-      val schema = d.schema.toList.flatMap { s =>
-        repository.contains(s.path, s.name.getOrElse("")) match {
-          case Left(problem) => List(at(s"schema $problem"))
-          case Right(found)  => s.name.filterNot(_ => found).map(name => at(s"`$name` does not appear in `${s.path}`")).toList
-        }
-      }
-      val from   = d.from.flatMap(undeclaredData(_, at)) ++ repeats(d.from, _.value, at)
-      val cycle  =
-        if (reachable(d.id, id => data.get(id).toList.flatMap(_.from)).contains(d.id)) List(at(s"data `${d.id.value}` is derived from itself"))
-        else Nil
-      val unused =
-        if (used.contains(d.id)) Nil
-        else List(at(s"data `${d.id.value}` is carried by no edge and named in no other entry's `from`"))
-      schema ++ from ++ cycle ++ unused
-    }
   }
 
   private def groupProblems: List[Problem] =
@@ -197,13 +171,7 @@ final private[model] class Validator(model: Model, evidence: Evidence, repositor
         case RuleException.From(from, to) => from :: to.toList
         case RuleException.To(to)         => List(to)
       }
-      val refs               = (rule.from.toList ++ rule.to.toList ++ exceptionSelectors).flatMap(selectorRefs(_, at)) ++
-        rule.carrying.toList.flatMap { selectors =>
-          selectors.flatMap {
-            case DataSelector.Id(id)     => undeclaredData(id, at)
-            case DataSelector.OfLevel(_) => Nil
-          } ++ repeats(selectors, Formatter.dataSelector, at)
-        }
+      val refs               = (rule.from.toList ++ rule.to.toList ++ exceptionSelectors).flatMap(selectorRefs(_, at))
       val exceptions         = duplicates(rule.exceptions)(
         {
           case RuleException.From(from, to) => (from.toSet, to.toList.flatten.toSet)

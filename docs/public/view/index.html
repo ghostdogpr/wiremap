@@ -42,10 +42,6 @@ try {
   --k-channel: #31d3bd;
   --k-external: #ff7a90;
   --k-actor: #c38bff;
-  --sens-payment: #ff7a90;
-  --sens-pii: #c38bff;
-  --sens-secret: #ff6b6b;
-  --sens-none: #9fe8ff;
   --add: #5ee38a; --del: #ff6b6b; --mod: #ff9b42; --warn: #ffd43b;
   --g0: #e8a76b; --g1: #7fcf9f; --g2: #86b4f0; --g3: #d99be0;
   --glow-a: .55;
@@ -58,7 +54,6 @@ try {
     --line: #e3e6ee; --line-2: #d3d8e3; --fg: #131722; --fg-2: #3a4152; --muted: #626b80; --faint: #a3abbd;
     --edge: #c9cfdb; --edge-2: #aeb6c6; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc;
     --k-service: #4b5fe0; --k-job: #6a8a12; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
-    --sens-payment: #d6405c; --sens-pii: #8d45dc; --sens-secret: #d93d3d; --sens-none: #0b7fb0;
     --add: #17a052; --del: #d93d3d; --mod: #d8670c; --warn: #b88a00;
     --g0: #b9651c; --g1: #23864f; --g2: #2d6cc2; --g3: #a23fae;
     --glow-a: .28; --shadow: 0 1px 2px rgba(20,25,40,.06), 0 6px 18px rgba(20,25,40,.07);
@@ -70,7 +65,6 @@ try {
   --line: #e3e6ee; --line-2: #d3d8e3; --fg: #131722; --fg-2: #3a4152; --muted: #626b80; --faint: #a3abbd;
   --edge: #c9cfdb; --edge-2: #aeb6c6; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc;
   --k-service: #4b5fe0; --k-job: #6a8a12; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
-  --sens-payment: #d6405c; --sens-pii: #8d45dc; --sens-secret: #d93d3d; --sens-none: #0b7fb0;
   --add: #17a052; --del: #d93d3d; --mod: #d8670c; --warn: #b88a00;
   --g0: #b9651c; --g1: #23864f; --g2: #2d6cc2; --g3: #a23fae;
   --glow-a: .28; --shadow: 0 1px 2px rgba(20,25,40,.06), 0 6px 18px rgba(20,25,40,.07);
@@ -155,10 +149,6 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); font-family: "Geist Mono", monospace; font-size: 12px; color: var(--fg-2); white-space: nowrap; }
 .chip small { color: var(--muted); font-size: 11px; }
-button.chip { cursor: pointer; }
-button.chip:hover { border-color: var(--line-2); color: var(--fg); }
-.chip.on { border-color: var(--c, var(--sens-none)); color: var(--fg); background: color-mix(in srgb, var(--c, var(--sens-none)) 14%, var(--surface-2)); }
-.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--faint)); }
 
 /* panel content */
 .panel h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.02em; line-height: 1.25; word-break: break-word; }
@@ -171,6 +161,10 @@ button.chip:hover { border-color: var(--line-2); color: var(--fg); }
 .ph .sub { color: var(--muted); font-family: "Geist Mono", monospace; font-size: 12px; margin-top: 2px; word-break: break-all; }
 /* A node's title takes the panel's width, and its id and kind go on the line below, the kind wrapping under an id too long to share it. */
 .ph .pt { flex: 1; min-width: 0; }
+.bm { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.ph.small { gap: 10px; }
+.ph.small .glyph { width: 30px; height: 30px; border-radius: 9px; }
+.ph.small h2 { font-size: 15px; }
 .ph .pm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; }
 .ph .pm .sub { margin-top: 0; word-break: normal; overflow-wrap: anywhere; min-width: 0; }
 .kindtag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); white-space: nowrap; }
@@ -186,15 +180,6 @@ button.chip:hover { border-color: var(--line-2); color: var(--fg); }
 .who { cursor: pointer; }
 .who:hover { text-decoration: underline; text-underline-offset: 3px; }
 .via { font-size: 11.5px; color: var(--muted); font-family: "Geist Mono", monospace; }
-.dl { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
-.dtag { display: inline-flex; align-items: center; gap: 5px; font-family: "Geist Mono", monospace; font-size: 11px; padding: 1px 7px 1px 6px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--fg-2); text-decoration: none; }
-.dtag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--faint)); }
-a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
-/* data an edge carries in the head only, or carried in the base only */
-.dtag.gain { border-color: color-mix(in srgb, var(--add) 60%, var(--line-2)); }
-.dtag.gain::after { content: "+"; color: var(--add); font-weight: 600; }
-.dtag.lose { border-style: dashed; color: var(--muted); text-decoration: line-through; }
-.dtag.lose::after { content: "−"; color: var(--del); font-weight: 600; }
 .anchors { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 14px; }
 .stat { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--node-bg-2); display: flex; align-items: center; gap: 10px; }
@@ -219,7 +204,6 @@ a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
 .kv { display: grid; grid-template-columns: 92px 1fr; gap: 6px 10px; font-size: 13px; margin: 14px 0 0; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; min-width: 0; color: var(--fg-2); word-break: break-word; }
-.kv dd .dtag { margin: 0 4px 2px 0; }
 .glist { display: flex; flex-direction: column; gap: 8px; }
 .gcard { border: 1px solid color-mix(in srgb, var(--gc) 35%, var(--line)); background: color-mix(in srgb, var(--gc) 6%, var(--node-bg-2)); border-radius: 12px; padding: 9px 12px; }
 .gcard .gt { display: flex; align-items: center; gap: 8px; font-family: "Geist Mono", monospace; font-size: 12.5px; color: var(--fg); }
@@ -313,23 +297,14 @@ a.dtag:hover { border-color: var(--c, var(--faint)); color: var(--fg); }
 .edge .warnmark { display: none; }
 .warnmark .tri { fill: var(--warn); stroke: var(--bg); stroke-width: 1.4; stroke-linejoin: round; }
 .warnmark .bang { fill: none; stroke: var(--bg); stroke-width: 1.6; stroke-linecap: round; }
-#g:not(.datamode):not(.before) .edge.broken .warnmark { display: inline; }
-#g:not(.datamode):not(.before) .edge.broken .line { stroke: var(--warn); stroke-width: 1.8; }
-#g:not(.datamode):not(.before) .edge.broken.hot .line { stroke-width: 2.6; }
-#g:not(.datamode):not(.before) .edge.broken .head { fill: var(--warn); }
-#g:not(.datamode):not(.before) .edge.k-read.broken .head { stroke: var(--warn); }
-#g:not(.datamode):not(.before) .edge.broken .glow { stroke: var(--warn); opacity: calc(var(--glow-a) * .45); }
-#g:not(.datamode):not(.before) .edge.broken.lit .glow, #g:not(.datamode):not(.before) .edge.broken.hot .glow { opacity: calc(var(--glow-a) * .9); }
+#g:not(.before) .edge.broken .warnmark { display: inline; }
+#g:not(.before) .edge.broken .line { stroke: var(--warn); stroke-width: 1.8; }
+#g:not(.before) .edge.broken.hot .line { stroke-width: 2.6; }
+#g:not(.before) .edge.broken .head { fill: var(--warn); }
+#g:not(.before) .edge.k-read.broken .head { stroke: var(--warn); }
+#g:not(.before) .edge.broken .glow { stroke: var(--warn); opacity: calc(var(--glow-a) * .45); }
+#g:not(.before) .edge.broken.lit .glow, #g:not(.before) .edge.broken.hot .glow { opacity: calc(var(--glow-a) * .9); }
 #g:not(.before).changemode .edge.broken.untouched { opacity: 1; }
-
-/* data tab */
-.datamode .edge.carry .line { stroke: var(--dc); stroke-width: 2.2; stroke-dasharray: 6 7; animation: flowcarry .9s linear infinite; }
-.datamode .edge.carry.rev .line { animation-name: flowrev; }
-.datamode .edge.carry .head { fill: var(--dc); }
-.datamode .edge.k-read.carry .head { stroke: var(--dc); }
-.datamode .edge.carry .glow { stroke: var(--dc); opacity: calc(var(--glow-a) * .8); }
-@keyframes flowcarry { to { stroke-dashoffset: -13; } }
-@keyframes flowrev { to { stroke-dashoffset: 13; } }
 
 svg.dim .node:not(.lit):not(.sel) { opacity: .22; }
 svg.dim .edge:not(.lit) { opacity: .2; }
@@ -368,7 +343,7 @@ svg.dim .edge.lit { opacity: 1; }
 :root.embed .svgwrap { margin: 0 auto; }
 :root.embed .legend { padding: 10px 0 0; }
 @media (prefers-reduced-motion: reduce) {
-  .pipe .line, .legend .lgflow, .datamode .edge.carry .line { animation: none; }
+  .pipe .line, .legend .lgflow { animation: none; }
 }
 </style>
 </head>
@@ -446,11 +421,11 @@ async function linked(text) {
   if (!valid(x.page)) return damaged();
   return x.page;
 }
-// Anyone can make a link, so the page takes only data of the shape wiremap writes, whose words (kinds, presences, sensitivities,
-// changes) are the format's own: the page writes those into its HTML as they are.
+// Anyone can make a link, so the page takes only data of the shape wiremap writes, whose words (kinds, presences, changes) are the
+// format's own: the page writes those into its HTML as they are.
 const WORDS = {
   kind: ["actor", "service", "job", "store", "channel", "external", "call", "read", "write", "publish", "consume"],
-  presence: ["built", "outside", "planned"], sensitive: [null, "secret", "payment", "pii"], ch: [null, "add", "del", "mod"],
+  presence: ["built", "outside", "planned"], ch: [null, "add", "del", "mod"],
 };
 function valid(page) {
   const obj = x => x !== null && typeof x === "object" && !Array.isArray(x);
@@ -465,9 +440,10 @@ function valid(page) {
   if (page.change && !(obj(page.change) && obj(page.change.rules) && strs(page.change.rules.added) && strs(page.change.rules.removed))) return false;
   if (page.boundary !== undefined && !(obj(page.boundary) && typeof page.boundary.name === "string")) return false;
   const ids = new Set(page.nodes.map(n => obj(n) && n.id));
-  return list(page.nodes, n => anchors(n.anchors) && anchors(n.techAnchors))
-    && list(page.edges, e => ids.has(e.src) && ids.has(e.tgt) && strs(e.data) && strs(e.breaks) && anchors(e.anchors))
-    && list(page.data, d => strs(d.from))
+  const bundles = page.bundles === undefined || list(page.bundles, b => typeof b.name === "string" && strs(b.members) && b.members.every(m => ids.has(m))
+    && list(b.edges, e => ids.has(e.src) && strs(e.members)));
+  return bundles && list(page.nodes, n => anchors(n.anchors) && anchors(n.techAnchors) && (n.label === undefined || typeof n.label === "string"))
+    && list(page.edges, e => ids.has(e.src) && ids.has(e.tgt) && strs(e.breaks) && anchors(e.anchors))
     && list(page.groups, g => strs(g.members) && strs(g.groups) && strs(g.nodes) && anchors(g.anchors)
       && Array.isArray(g.memberAnchors) && g.memberAnchors.every(m => Array.isArray(m) && m.length === 2 && typeof m[0] === "string" && anchors(m[1])));
 }
@@ -476,19 +452,14 @@ const D = EMBEDDED || await linked(LINK);
 const at = route => `#${LINK ? `${LINK}~` : ""}${route}`;
 const NS = "http://www.w3.org/2000/svg";
 const N = new Map(D.nodes.map(n => [n.id, n]));
-const DM = new Map(D.data.map(d => [d.id, d]));
 for (const g of D.groups) g.memberAnchors = new Map(g.memberAnchors);
 // With a base model, the data also holds what the head removed (marked "del"), placed only in the Change tab's layout; Head is the head
 // alone.
 const live = x => !x || x.ch !== "del";
 const Head = {
-  nodes: D.nodes.filter(live), edges: D.edges.filter(e => live(e) && live(N.get(e.src)) && live(N.get(e.tgt))), data: D.data.filter(live),
+  nodes: D.nodes.filter(live), edges: D.edges.filter(e => live(e) && live(N.get(e.src)) && live(N.get(e.tgt))),
   groups: D.groups.filter(live).map(g => ({ ...g, members: g.members.filter(m => live(N.get(m))), nodes: g.nodes.filter(m => live(N.get(m))) })),
 };
-// The head's own declarations, for Map and Data: DM also holds what the head removed, which only the Change tab shows.
-const HDM = new Map(Head.data.map(d => [d.id, d]));
-// Every data entry the head declares or one of its edges carries.
-const DATA = [...new Set([...Head.data.map(d => d.id), ...Head.edges.flatMap(e => e.data)])].sort();
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -497,7 +468,6 @@ const KINDS = ["actor", "service", "job", "store", "channel", "external"];
 const PLURAL = { service: "services", job: "jobs", store: "stores", channel: "channels", external: "externals", actor: "actors" };
 // A channel edge, which only a publish or a consume is: the Change tab may put a removed call back on a node that became a channel.
 const isPipe = e => e.kind === "publish" || e.kind === "consume";
-const sensColor = s => `var(--sens-${s || "none"})`;
 const verbIn = e => ({ call: "called by", read: "read by", write: "written by", publish: "published by", consume: "consumed by" })[e.kind];
 const verbOut = e => ({ call: "calls", read: "reads", write: "writes", publish: "publishes", consume: "consumes" })[e.kind];
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -522,12 +492,18 @@ const iconSvg = (kind, size = 18) => `<svg width="${size}" height="${size}" view
 // ---------- drawing: every position comes from the layout computed at export ----------
 let O = "h"; // h: wide, flowing left to right; v: narrow, flowing top to bottom
 const EMBED = document.documentElement.classList.contains("embed");
+// The node's id on the Map: a bundle of the Change tab, which holds only externals the change leaves alone, is the Map's that holds its
+// members, which may hold more.
+function mapId(n) {
+  const first = n.bundle && n.bundle.members[0];
+  return first ? ((D.bundles || []).find(b => b[O] && b.members.includes(first)) || { id: first }).id : n.id;
+}
 // Embedded, a click on a node opens the full page on it, in a new tab.
 function openFull(n) {
   const u = new URL(location.href), t = document.documentElement.dataset.theme;
   u.searchParams.delete("embed");
   if (t) u.searchParams.set("theme", t);
-  u.hash = at(`map/${encodeURIComponent(n.id)}`);
+  u.hash = at(`map/${encodeURIComponent(mapId(n))}`);
   window.open(u.href, "_blank", "noopener");
 }
 // The layout drawn: the head's, O, or with a base, the Change tab's own, O + "c", which also holds what the head removed and draws edges
@@ -541,11 +517,19 @@ const el = (tag, attrs = {}, parent) => {
   return x;
 };
 const R = { nodes: new Map(), edges: new Map(), groups: new Map() };
+// The bundles the layout drawn holds, by id, each as the external node it is drawn as: outside externals that the same nodes reach in the
+// same ways and that nothing else touches. R maps each of their members to the bundle, and each of their members' edges to the edge drawn
+// for its caller and kind.
+const P = new Map();
+const EM = new Map(D.edges.map(e => [e.id, e]));
+const drawnNode = id => N.get(id) || P.get(id);
 const groupColor = new Map([...D.groups.filter(g => g.h), ...D.groups.filter(g => !g.h && g.hc)].map((g, i) => [g.id, `var(--g${i % 4})`]));
 
 function build() {
   svg.innerHTML = "";
-  R.nodes.clear(); R.edges.clear(); R.groups.clear();
+  R.nodes.clear(); R.edges.clear(); R.groups.clear(); P.clear();
+  for (const b of D.bundles || []) if (b[K]) P.set(b.id, { id: b.id, kind: "external", name: b.name, tech: null, presence: "outside", [K]: b[K], bundle: b });
+  const bundleEdges = [...P.values()].flatMap(n => n.bundle.edges.map(e => ({ ...e, via: null, breaks: [...new Set(e.members.flatMap(m => EM.has(m) ? EM.get(m).breaks : []))] })));
   const [W, H] = D.box[K];
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.style.aspectRatio = O === "v" ? `${W} / ${H}` : "";
@@ -574,10 +558,10 @@ function build() {
     const t = el("text", { class: "gname", x: r.name[0], y: r.name[1] }, g); t.textContent = gr.id;
     R.groups.set(gr.id, g);
   }
-  for (const e of D.edges) {
+  for (const e of [...D.edges, ...bundleEdges]) {
     const geo = e[K];
     if (!geo) continue;
-    const pipe = isPipe(e), tk = N.get(e.tgt).kind;
+    const pipe = isPipe(e), tk = drawnNode(e.tgt).kind;
     const broken = e.breaks.length > 0;
     const g = el("g", { class: `edge k-${e.kind}${pipe ? " pipe" : ""}${e.planned ? " planned" : ""}${live(e) ? "" : " was"}${broken ? " broken" : ""}`, "data-id": e.id }, pipe ? gP : gE);
     g.style.setProperty("--c", `var(--k-${pipe ? "channel" : tk})`);
@@ -591,12 +575,13 @@ function build() {
       mark = el("g", { class: "warnmark", transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})` }, g);
       mark.innerHTML = WARN;
     }
-    const tip = el("title", {}, g); tip.textContent = `${shown(N.get(e.src))} ${verbOut(e)} ${shown(N.get(e.tgt))}${e.via ? ` via ${e.via}` : ""}${e.breaks.map(r => `\nbreaks ${r}`).join("")}`;
+    const tip = el("title", {}, g); tip.textContent = `${shown(N.get(e.src))} ${verbOut(e)} ${shown(drawnNode(e.tgt))}${e.via ? ` via ${e.via}` : ""}${e.breaks.map(r => `\nbreaks ${r}`).join("")}`;
     g.addEventListener("mouseleave", () => view.hoverEdge && view.hoverEdge(null));
     g.addEventListener("click", ev => { ev.stopPropagation(); if (EMBED) openFull(N.get(pipe ? e.tgt : e.src)); else if (view.clickEdge) view.clickEdge(e); });
     R.edges.set(e.id, { g, line, head, mark, len: 0 });
+    for (const m of e.members || []) R.edges.set(m, R.edges.get(e.id));
   }
-  for (const n of D.nodes) {
+  for (const n of [...D.nodes, ...P.values()]) {
     const p = n[K];
     if (!p) continue;
     const g = el("g", { class: `node k-${n.kind} ${n.presence}${n.kind === "channel" ? " chan" : ""}${live(n) ? "" : " was"}`, transform: `translate(${p.x},${p.y})`, tabindex: 0, "data-id": n.id }, gN);
@@ -608,7 +593,8 @@ function build() {
     const pick = () => { if (EMBED) openFull(n); else if (view.clickNode) view.clickNode(n); };
     g.addEventListener("click", ev => { ev.stopPropagation(); pick(); });
     g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pick(); } });
-    R.nodes.set(n.id, { g, body });
+    R.nodes.set(n.id, { g, body, p });
+    if (n.bundle) for (const m of n.bundle.members) R.nodes.set(m, R.nodes.get(n.id));
   }
   svg.onclick = () => view.clickEmpty && view.clickEmpty();
   sizePlates();
@@ -631,8 +617,9 @@ function drawNode(n, g) {
   const ico = (x, y, s = 1) => { const t = el("g", { transform: `translate(${x},${y}) scale(${s})` }, g); t.innerHTML = ICON[k]; };
   // A named node shows its name, and its id on hover. Text takes no pointer events, so the title is on the node: a label is hovered
   // through its glyph or its plate.
-  if (n.name) el("title", {}, g).textContent = n.id;
-  const label = (x, y, anchor = "middle", cls = "lbl") => { const t = el("text", { x, y, class: cls, "text-anchor": anchor }, g); t.textContent = shown(n); return t; };
+  // A dotted id is drawn as its last segments, which the layout found: the whole id is in the title and the panel.
+  if (!n.bundle && (n.name || n.label)) el("title", {}, g).textContent = n.id;
+  const label = (x, y, anchor = "middle", cls = "lbl") => { const t = el("text", { x, y, class: cls, "text-anchor": anchor }, g); t.textContent = n.label || shown(n); return t; };
   // What the node is built on, in a line under its name, or nothing.
   const caption = (x, y, anchor = "middle") => {
     if (!n.tech) return [];
@@ -730,13 +717,6 @@ const named = (n, tag = "b", attrs = "") => `<${tag}${attrs}${n.name ? ` title="
 // What a node's tech is: the language of a service or a job, or the engine of a store or a channel.
 const techWord = n => n.kind === "service" || n.kind === "job" ? "language" : "engine";
 const nodeName = id => { const n = N.get(id); return named(n, "span", ` class="who k-${n.kind}" data-node="${esc(id)}"`); };
-// A data tag opens the Data tab on its entry, unless the head no longer has the entry.
-const dataTag = (d, cls = "") => {
-  const x = (view === views.change ? DM : HDM).get(d), title = esc(x && x.sensitive ? `${d}: ${x.sensitive}` : d), style = `--c:${sensColor(x && x.sensitive)}`;
-  return DATA.includes(d) && cls !== "lose"
-    ? `<a class="dtag ${cls}" href="${esc(at(`data/${encodeURIComponent(d)}`))}" style="${style}" title="${title}">${esc(d)}</a>`
-    : `<span class="dtag ${cls}" style="${style}" title="${title}">${esc(d)}</span>`;
-};
 const anchorHtml = a => a.known !== undefined
   ? `<div class="anchor known"><span class="f">known</span><span class="s">${esc(a.known)}</span></div>`
   : `<div class="anchor" title="${esc(a.file)}: ${esc(a.snippet)}"><span class="f">‎${esc(a.file)}</span><span class="s">${esc(a.snippet.trim())}</span></div>`;
@@ -745,11 +725,10 @@ function edgeItem(e, from, opts = {}) {
   const other = from === e.src ? e.tgt : e.src;
   const verb = from === e.src ? verbOut(e) : verbIn(e);
   const c = `var(--k-${isPipe(e) ? "channel" : N.get(e.tgt).kind})`;
-  const data = opts.data !== undefined ? opts.data : e.data.length ? `<div class="dl">${e.data.map(d => dataTag(d)).join("")}</div>` : "";
   const rules = opts.rules !== false && e.breaks.length;
   return `<div class="eitem${rules ? " broken" : ""}" data-edge="${esc(e.id)}" style="--c:${c}">
     <div class="erow">${opts.lead || ""}<span class="kindtag" style="--c:${c}">${verb}</span>${nodeName(other)}${e.via ? `<span class="via">via ${esc(e.via)}</span>` : ""}${e.planned ? planned : ""}${opts.badge || ""}</div>
-    ${data}${opts.note || ""}
+    ${opts.note || ""}
     ${rules ? `<div class="breaks">${e.breaks.map(r => `<div class="brk">${warnIcon(12)}<span class="rule">${esc(r)}</span></div>`).join("")}</div>` : ""}
     ${opts.anchors !== false && e.anchors.length ? `<div class="anchors">${e.anchors.map(anchorHtml).join("")}</div>` : ""}
   </div>`;
@@ -788,6 +767,24 @@ const problemsSection = () => BROKEN.length
   ? `<h3>${warnIcon(11)}Rule problems <span class="n">${PROBLEMS}</span></h3><div class="elist">${BROKEN.map(e => edgeItem(e, e.src, { anchors: false, lead: `${nodeName(e.src)}<span class="arrow">→</span>` })).join("")}</div>`
   : "";
 
+// What the panel shows of a node: what it is, its groups, its declaration and its edges, under a smaller head in a bundle's list.
+function nodeHtml(n, es, small = false) {
+  // A call to itself, drawn as a loop on the node, is listed once, with the outgoing edges.
+  const out = es.filter(e => e.src === n.id), inc = es.filter(e => e.tgt === n.id && e.src !== n.id);
+  const groups = groupsOf(n.id);
+  const tag = `${n.kind}${n.presence === "built" ? "" : ` · ${n.presence}`}`;
+  const declared = n.anchors.length ? n.anchors.map(anchorHtml).join("")
+    : `<p class="hint">${n.kind === "actor" ? "An actor: someone who uses the system, with no declaration in the repository." : n.presence === "planned" ? "Planned: not built yet." : "Outside the repository: no declaration."}</p>`;
+  const list = (title, xs) => xs.length ? `<h3>${title} <span class="n">${xs.length}</span></h3><div class="elist">${xs.map(e => edgeItem(e, n.id)).join("")}</div>` : "";
+  const tech = n.tech ? `<dl class="kv"><dt>${techWord(n)}</dt><dd><span class="mono">${esc(n.tech)}</span>${n.techAnchors.map(anchorHtml).join("")}</dd></dl>` : "";
+  return `
+    <div class="ph k-${n.kind}${small ? " small" : ""}"><div class="glyph">${iconSvg(n.kind, small ? 17 : 22)}</div><div class="pt"><h2>${words(esc(shown(n)))}</h2><div class="pm">${n.name ? `<span class="sub">${esc(n.id)}</span>` : ""}${small ? "" : `<span class="kindtag k-${n.kind}">${esc(tag)}</span>`}</div></div></div>
+    ${tech}
+    ${groups.length ? `<h3>${groups.length === 1 ? "Group" : "Groups"}</h3><div class="glist">${groups.map(g => groupCard(g, n.id)).join("")}</div>` : ""}
+    <h3>Declared in</h3>${declared}
+    ${n.kind === "channel" ? list("Publishers and consumers", [...inc.filter(e => e.kind === "publish"), ...inc.filter(e => e.kind !== "publish")]) : list("Outgoing", out) + list("Incoming", inc)}`;
+}
+
 // ---------- views ----------
 let view = {};
 const views = {};
@@ -798,9 +795,9 @@ views.map = {
     svg.setAttribute("class", "");
     const gs = Head.groups.length;
     const broken = BROKEN.length ? ` ${warnIcon(13, "warnico")}<b>${BROKEN.length === 1 ? "1 edge breaks a rule" : `${BROKEN.length} edges break rules`}.</b>` : "";
-    setQ("What is there?", `<b>${plural(Head.nodes.length, "node")}</b> and <b>${plural(Head.edges.length, "edge")}</b>${gs ? ` in ${plural(gs, "group")}` : ""}.${broken} Hover or tap a node for its edges, data, groups and anchors.`);
+    setQ("What is there?", `<b>${plural(Head.nodes.length, "node")}</b> and <b>${plural(Head.edges.length, "edge")}</b>${gs ? ` in ${plural(gs, "group")}` : ""}.${broken} Hover or tap a node for its edges, groups and anchors.`);
     legend(brokenKey());
-    this.sel = arg && N.has(arg) && live(N.get(arg)) ? arg : null;
+    this.sel = arg && (N.has(arg) && live(N.get(arg)) || P.has(arg)) ? arg : null;
     this.paint(this.sel);
   },
   paint(id) {
@@ -808,6 +805,14 @@ views.map = {
     const mine = id ? new Set(groupsOf(id).map(g => g.id)) : new Set();
     R.groups.forEach((g, gid) => g.classList.toggle("glit", mine.has(gid)));
     if (!id) { svg.classList.remove("dim"); this.overview(); return; }
+    svg.classList.add("dim");
+    if (P.has(id)) {
+      const b = P.get(id).bundle;
+      R.nodes.get(id).g.classList.add("lit", "sel");
+      for (const e of b.edges) { R.edges.get(e.id).g.classList.add("lit"); R.nodes.get(e.src).g.classList.add("lit"); }
+      this.bundle(P.get(id));
+      return;
+    }
     const { ns, es } = neighbours(id);
     svg.classList.add("dim");
     for (const n of ns) R.nodes.get(n).g.classList.add("lit");
@@ -832,77 +837,24 @@ views.map = {
       ${problemsSection()}
       ${byKind.length ? `<h3>Edges by kind</h3><div class="chips">${byKind.map(([k, c]) => `<span class="chip">${k} <small>${c}</small></span>`).join("")}</div>` : ""}
       ${entries.length ? `<h3>Entry points</h3><div class="elist">${entries.map(e => edgeItem(e, e.src, { anchors: false, lead: `${nodeName(e.src)}<span class="arrow">→</span>` })).join("")}</div>` : ""}
-      <h3>Data catalog <span class="n">${Head.data.length}</span></h3>
-      ${Head.data.length ? `<div class="dl">${Head.data.map(d => dataTag(d.id)).join("")}</div>` : `<p class="hint">None.</p>`}
       <h3>Groups <span class="n">${Head.groups.length}</span></h3>
       ${Head.groups.length ? `<div class="glist">${Head.groups.map(g => groupCard(g, null)).join("")}</div>` : `<p class="hint">None: the model states no groups.</p>`}`;
     wirePanel($("#panel"));
   },
   detail(n, es) {
-    // A call to itself, drawn as a loop on the node, is listed once, with the outgoing edges.
-    const out = es.filter(e => e.src === n.id), inc = es.filter(e => e.tgt === n.id && e.src !== n.id);
-    const data = [...new Set(es.flatMap(e => e.data))].sort();
-    const groups = groupsOf(n.id);
-    const tag = `${n.kind}${n.presence === "built" ? "" : ` · ${n.presence}`}`;
-    const declared = n.anchors.length ? n.anchors.map(anchorHtml).join("")
-      : `<p class="hint">${n.kind === "actor" ? "An actor: someone who uses the system, with no declaration in the repository." : n.presence === "planned" ? "Planned: not built yet." : "Outside the repository: no declaration."}</p>`;
-    const list = (title, xs) => xs.length ? `<h3>${title} <span class="n">${xs.length}</span></h3><div class="elist">${xs.map(e => edgeItem(e, n.id)).join("")}</div>` : "";
-    const tech = n.tech ? `<dl class="kv"><dt>${techWord(n)}</dt><dd><span class="mono">${esc(n.tech)}</span>${n.techAnchors.map(anchorHtml).join("")}</dd></dl>` : "";
-    $("#panel").innerHTML = `
-      <div class="ph k-${n.kind}"><div class="glyph">${iconSvg(n.kind, 22)}</div><div class="pt"><h2>${words(esc(shown(n)))}</h2><div class="pm">${n.name ? `<span class="sub">${esc(n.id)}</span>` : ""}<span class="kindtag k-${n.kind}">${esc(tag)}</span></div></div></div>
-      ${tech}
-      ${groups.length ? `<h3>${groups.length === 1 ? "Group" : "Groups"}</h3><div class="glist">${groups.map(g => groupCard(g, n.id)).join("")}</div>` : ""}
-      <h3>Declared in</h3>${declared}
-      ${n.kind === "channel" ? list("Publishers and consumers", [...inc.filter(e => e.kind === "publish"), ...inc.filter(e => e.kind !== "publish")]) : list("Outgoing", out) + list("Incoming", inc)}
-      ${data.length ? `<h3>Data it touches <span class="n">${data.length}</span></h3><div class="dl">${data.map(d => dataTag(d)).join("")}</div>` : ""}`;
+    $("#panel").innerHTML = nodeHtml(n, es);
     wirePanel($("#panel"));
   },
-};
-
-// The Data tab: pick a data entry and see every edge that carries it, in the colour of its sensitivity.
-views.data = {
-  id: null,
-  enter(arg) {
-    const carried = d => Head.edges.filter(e => e.data.includes(d)).length;
-    this.id = arg && DATA.includes(arg) ? arg : DATA.slice().sort((a, b) => carried(b) - carried(a) || (a < b ? -1 : 1))[0];
-    legend();
-    $("#toolbar").innerHTML = `<div class="chips" id="dchips">${DATA.map(d => { const x = HDM.get(d);
-      return `<button class="chip" data-d="${esc(d)}" style="--c:${sensColor(x && x.sensitive)}"><span class="dot"></span>${esc(d)} <small>${carried(d)}</small></button>`; }).join("")}</div>`;
-    $("#dchips").querySelectorAll(".chip").forEach(c => c.onclick = () => { history.replaceState(null, "", at(`data/${encodeURIComponent(c.dataset.d)}`)); this.pick(c.dataset.d); });
-    this.pick(this.id);
-  },
-  pick(id) {
-    this.id = id;
-    const d = HDM.get(id) || { id, sensitive: null, schema: null, from: [] }, c = sensColor(d.sensitive);
-    document.querySelectorAll("#dchips .chip").forEach(x => x.classList.toggle("on", x.dataset.d === id));
-    svg.setAttribute("class", "dim datamode");
-    svg.style.setProperty("--dc", c);
-    clearMarks("lit", "sel", "carry", "rev", "hot");
-    R.groups.forEach(g => g.classList.remove("glit"));
-    const es = Head.edges.filter(e => e.data.includes(id)), ns = new Set();
-    for (const e of es) {
-      const r = R.edges.get(e.id); r.g.classList.add("lit", "carry");
-      if (e.kind === "read") r.g.classList.add("rev"); // a read brings data out of the store
-      ns.add(e.src); ns.add(e.tgt);
-    }
-    ns.forEach(n => R.nodes.get(n).g.classList.add("lit"));
-    this.focusIds = [...ns]; focus(this.focusIds);
-    const sens = d.sensitive ? ` It is marked <b style="color:${c}">${esc(d.sensitive)}</b>.` : "";
-    setQ(`Where does <span class="mono" style="color:${c}">${esc(id)}</span> go?`, `Along <b>${plural(es.length, "edge")}</b> between ${plural(ns.size, "node")}.${sens} Everything else fades.`);
-    const stores = [...new Set(es.filter(e => (e.kind === "write" || e.kind === "read") && N.get(e.tgt).kind === "store").map(e => e.tgt))].sort();
-    const derived = Head.data.filter(x => x.from.includes(id)).map(x => x.id);
+  // A bundle lists each external it holds as the panel of a node does, under the nodes that reach them all.
+  bundle(n) {
+    const b = n.bundle, callers = [...new Set(b.edges.map(e => e.src))];
     $("#panel").innerHTML = `
-      <div class="ph" style="--c:${c}"><div class="glyph"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6.5h12M4 10h12M4 13.5h8"/><rect x="1.8" y="2.8" width="16.4" height="14.4" rx="3"/></svg></div><div style="min-width:0"><h2 class="mono" style="font-size:17px">${esc(id)}</h2><div class="sub">data</div></div><div class="spacer"></div>${d.sensitive ? `<span class="kindtag" style="--c:${c}">${esc(d.sensitive)}</span>` : ""}</div>
-      ${HDM.has(id) ? "" : `<p class="hint">An edge carries it, but the model doesn't declare it.</p>`}
-      <dl class="kv"><dt>schema</dt><dd>${d.schema ? `<code>${esc(d.schema)}</code>` : "none"}</dd><dt>sensitivity</dt><dd>${esc(d.sensitive || "none")}</dd>${d.from.length ? `<dt>derived from</dt><dd>${d.from.map(x => dataTag(x)).join("")}</dd>` : ""}${derived.length ? `<dt>derives</dt><dd>${derived.map(x => dataTag(x)).join("")}</dd>` : ""}<dt>at rest in</dt><dd>${stores.map(nodeName).join(", ") || "no store"}</dd></dl>
-      <h3>Carried by <span class="n">${es.length}</span></h3>
-      ${es.length ? `<div class="elist">${es.map(e => edgeItem(e, e.src, { anchors: false, rules: false, lead: `${nodeName(e.src)}<span class="arrow">→</span>` })).join("")}</div>` : `<p class="hint">No edge carries it.</p>`}
-      <p class="hint" style="margin-top:16px">The model records which edges carry an entry, not whether it travels in the request or the response, so the dashes follow the edge, and run out of the store for a read.</p>`;
+      <div class="ph k-external"><div class="glyph">${iconSvg("external", 22)}</div><div class="pt"><h2>${esc(b.name)}</h2><div class="pm"><span class="kindtag k-external">external · outside</span></div></div></div>
+      <p class="hint">Outside systems that the same ${callers.length === 1 ? "node reaches" : "nodes reach"} in the same ways, and that nothing else touches, drawn as one: ${callers.map(nodeName).join(", ")}.</p>
+      <h3>Systems <span class="n">${b.members.length}</span></h3>
+      ${b.members.map(m => `<div class="bm">${nodeHtml(N.get(m), neighbours(m).es, true)}</div>`).join("")}`;
     wirePanel($("#panel"));
   },
-  clickNode(n) { location.hash = at(`map/${encodeURIComponent(n.id)}`); },
-  clickEdge(e) { this.clickNode(N.get(isPipe(e) ? e.tgt : e.src)); },
-  leave() { svg.style.removeProperty("--dc"); clearMarks("lit", "carry", "rev", "hot"); },
 };
 
 // The Change tab: what the head adds, removes and changes from the base, played on the one layout that holds both.
@@ -912,7 +864,7 @@ views.change = {
     svg.setAttribute("class", "changemode");
     clearMarks("lit", "sel", "glit", "added", "removed", "changed", "untouched");
     const cls = { add: "added", del: "removed", mod: "changed" }, OPS = Object.keys(cls);
-    const [nodes, edges, data, groups] = [D.nodes, D.edges, D.data, D.groups].map(xs => Object.fromEntries(OPS.map(op => [op, xs.filter(x => x.ch === op)])));
+    const [nodes, edges, groups] = [D.nodes, D.edges, D.groups].map(xs => Object.fromEntries(OPS.map(op => [op, xs.filter(x => x.ch === op)])));
     const rules = D.change.rules;
     Object.assign(this, { nodes, edges, groups });
     const touched = new Set();
@@ -934,7 +886,7 @@ views.change = {
     if (nodes.del.length) parts.push(`removes ${byKind(nodes.del)}`);
     const ePart = [edges.add.length && plural(edges.add.length, "new edge"), edges.del.length && `${edges.del.length} removed`, edges.mod.length && `${edges.mod.length} changed`].filter(Boolean).join(", ");
     if (ePart) parts.push(ePart);
-    const more = [nodes.mod.length && "nodes", data.add.length + data.del.length + data.mod.length && "data", groups.add.length + groups.del.length + groups.mod.length && "groups", rules.added.length + rules.removed.length && "rules"].filter(Boolean);
+    const more = [nodes.mod.length && "nodes", groups.add.length + groups.del.length + groups.mod.length && "groups", rules.added.length + rules.removed.length && "rules"].filter(Boolean);
     const also = more.length ? `${more.length < 3 ? more.join(" and ") : `${more.slice(0, -1).join(", ")} and ${more[more.length - 1]}`}`.replace(/^./, c => c.toUpperCase()) + ` change${parts.length ? " too" : ""}.` : "";
     const sentence = parts.length || also ? [parts.length && parts.join("; ").replace(/^./, c => c.toUpperCase()) + ".", also].filter(Boolean).join(" ") : "Nothing changed: the base and the head are the same model.";
     setQ("What changed from the base?", sentence);
@@ -954,7 +906,7 @@ views.change = {
     $("#cm").oninput = ev => { cancelAnimationFrame(this.raf); clearTimeout(this.timer); this.set(+ev.target.value); };
 
     // the list
-    const pill = (op, n, w) => n ? `<span class="sumpill" style="--c:var(--${op})"><b>${op === "del" ? "−" : op === "add" ? "+" : "~"}${n}</b> ${n === 1 ? w : w === "data entry" ? "data entries" : w + "s"}</span>` : "";
+    const pill = (op, n, w) => n ? `<span class="sumpill" style="--c:var(--${op})"><b>${op === "del" ? "−" : op === "add" ? "+" : "~"}${n}</b> ${n === 1 ? w : w + "s"}</span>` : "";
     const badge = op => `<span class="badge ${op}">${cls[op]}</span>`;
     const arrow = (a, b) => `${esc(a)} → ${esc(b)}`;
     const nodeRow = (n, op) => {
@@ -975,17 +927,9 @@ views.change = {
     const edgeRow = (e, op) => {
       const lead = `${op === "del" && !live(N.get(e.src)) ? named(N.get(e.src), "span") : nodeName(e.src)}<span class="arrow">→</span>`;
       if (op !== "mod") return edgeItem(e, e.src, { lead, badge: badge(op), anchors: op === "add", rules: false });
-      const was = new Set(e.was.data), now = new Set(e.data);
-      const tags = [...e.data.map(d => dataTag(d, was.has(d) ? "" : "gain")), ...e.was.data.filter(d => !now.has(d)).map(d => dataTag(d, "lose"))];
       const notes = [e.was.via !== e.via && `via ${e.was.via ? `<b>${esc(e.was.via)}</b>` : "nothing"} → ${e.via ? `<b>${esc(e.via)}</b>` : "nothing"}`,
         e.was.planned !== e.planned && (e.planned ? "now planned" : "no longer planned")].filter(Boolean);
-      return edgeItem(e, e.src, { lead, badge: badge(op), anchors: false, rules: false, data: tags.length ? `<div class="dl">${tags.join("")}</div>` : "", note: notes.length ? `<div class="note">${notes.join(" · ")}</div>` : "" });
-    };
-    const dataRow = (d, op) => {
-      const notes = op === "mod" ? [d.was.sensitive !== d.sensitive && `sensitivity ${esc(d.was.sensitive || "none")} → <b>${esc(d.sensitive || "none")}</b>`,
-        d.was.schema !== d.schema && `schema ${d.was.schema ? esc(d.was.schema) : "none"} → <b>${d.schema ? esc(d.schema) : "none"}</b>`,
-        d.was.from.join() !== d.from.join() && `from ${d.was.from.length ? esc(d.was.from.join(", ")) : "nothing"} → <b>${d.from.length ? esc(d.from.join(", ")) : "nothing"}</b>`].filter(Boolean) : [];
-      return `<div class="eitem" style="--c:var(--${op})"><div class="erow">${badge(op)}${dataTag(d.id, op === "del" ? "lose" : "")}${d.sensitive && op !== "mod" ? `<span class="via">${esc(d.sensitive)}</span>` : ""}</div>${notes.length ? `<div class="note">${notes.join("<br>")}</div>` : ""}</div>`;
+      return edgeItem(e, e.src, { lead, badge: badge(op), anchors: false, rules: false, note: notes.length ? `<div class="note">${notes.join(" · ")}</div>` : "" });
     };
     const groupRow = (g, op) => {
       if (op !== "del") g = { ...g, members: g.members.filter(m => live(N.get(m))) }; // the layout puts removed nodes back in their groups
@@ -1002,14 +946,13 @@ views.change = {
     const same = (xs, all) => all.length - xs.add.length - xs.del.length - xs.mod.length;
     $("#panel").innerHTML = `
       <h2>From the base to the head</h2>
-      <div class="summary">${PROBLEMS ? `<span class="sumpill" style="--c:var(--warn)">${warnIcon(12)}<b>${PROBLEMS}</b> rule ${PROBLEMS === 1 ? "problem" : "problems"}</span>` : ""}${pill("add", nodes.add.length, "node")}${pill("del", nodes.del.length, "node")}${pill("mod", nodes.mod.length, "node")}${pill("add", edges.add.length, "edge")}${pill("del", edges.del.length, "edge")}${pill("mod", edges.mod.length, "edge")}${pill("add", data.add.length, "data entry")}${pill("del", data.del.length, "data entry")}${pill("mod", data.mod.length, "data entry")}${pill("add", groups.add.length, "group")}${pill("del", groups.del.length, "group")}${pill("mod", groups.mod.length, "group")}${pill("add", rules.added.length, "rule")}${pill("del", rules.removed.length, "rule")}</div>
+      <div class="summary">${PROBLEMS ? `<span class="sumpill" style="--c:var(--warn)">${warnIcon(12)}<b>${PROBLEMS}</b> rule ${PROBLEMS === 1 ? "problem" : "problems"}</span>` : ""}${pill("add", nodes.add.length, "node")}${pill("del", nodes.del.length, "node")}${pill("mod", nodes.mod.length, "node")}${pill("add", edges.add.length, "edge")}${pill("del", edges.del.length, "edge")}${pill("mod", edges.mod.length, "edge")}${pill("add", groups.add.length, "group")}${pill("del", groups.del.length, "group")}${pill("mod", groups.mod.length, "group")}${pill("add", rules.added.length, "rule")}${pill("del", rules.removed.length, "rule")}</div>
       ${problemsSection()}
       ${section("Nodes", ops(nodes, nodeRow))}
       ${section("Edges", ops(edges, edgeRow))}
-      ${section("Data", ops(data, dataRow))}
       ${section("Groups", ops(groups, groupRow))}
       ${section("Rules", ruleRows)}
-      ${(() => { const kept = [[same(nodes, D.nodes), "node"], [same(edges, D.edges), "edge"], [same(data, D.data), "data entry"], [same(groups, D.groups), "group"]].filter(([n]) => n).map(([n, w]) => plural(n, w).replace("entrys", "entries"));
+      ${(() => { const kept = [[same(nodes, D.nodes), "node"], [same(edges, D.edges), "edge"], [same(groups, D.groups), "group"]].filter(([n]) => n).map(([n, w]) => plural(n, w));
         return kept.length ? `<h3>Unchanged</h3><p class="hint">${kept.length < 2 ? kept[0] : `${kept.slice(0, -1).join(", ")} and ${kept[kept.length - 1]}`}.</p>` : ""; })()}`;
     wirePanel($("#panel"));
     cancelAnimationFrame(this.raf); clearTimeout(this.timer);
@@ -1043,7 +986,7 @@ views.change = {
     svg.classList.toggle("before", m < .5); // the head's rule problems, which the base may not have
     const b = $("#cb"), a = $("#ca"); if (b) { b.classList.toggle("on", m < .5); a.classList.toggle("on", m >= .5); }
   },
-  clickNode(n) { if (live(n)) location.hash = at(`map/${encodeURIComponent(n.id)}`); },
+  clickNode(n) { if (live(n)) location.hash = at(`map/${encodeURIComponent(mapId(n))}`); },
   clickEdge(e) { if (live(e)) this.clickNode(N.get(isPipe(e) ? e.tgt : e.src)); },
   leave() {
     cancelAnimationFrame(this.raf); clearTimeout(this.timer); svg.classList.remove("before");
@@ -1053,7 +996,6 @@ views.change = {
     clearMarks("added", "removed", "changed", "untouched", "hot");
   },
 };
-if (!DATA.length) delete views.data;
 if (!D.change) delete views.change;
 
 // ---------- routing ----------
@@ -1084,8 +1026,8 @@ function route(refit = false) {
   if (refit || tools.offsetHeight !== before) fit(); // a tab's controls can change the room left for the map
   else focus(view.focusIds);
 }
-// Map, then Data when there is data, then Change when there is a base.
-$("#tabs").innerHTML = [["map", "Map"], ["data", "Data"], ["change", "Change"]].filter(([v]) => views[v]).map(([v, t], i) => `<a href="${esc(at(v))}" data-v="${v}">${t} <i>${i + 1}</i></a>`).join("");
+// Map, then Change when there is a base.
+$("#tabs").innerHTML = [["map", "Map"], ["change", "Change"]].filter(([v]) => views[v]).map(([v, t], i) => `<a href="${esc(at(v))}" data-v="${v}">${t} <i>${i + 1}</i></a>`).join("");
 if (EMBED) $("#tools").prepend($("#tabs")); // with no header, the tabs head the map card
 function orient() { return matchMedia("(max-width: 760px)").matches ? "v" : "h"; } // the stylesheet's breakpoint
 function rebuild() { O = orient(); K = null; route(true); }
@@ -1122,11 +1064,11 @@ function fit() {
   $("#panel").style.marginTop = `${wrap.getBoundingClientRect().top - $(".stage").getBoundingClientRect().top}px`; // level with the map card
   focus(view.focusIds);
 }
-// When the drawing doesn't fit the frame, a tab can bring what it shows into view: the nodes of a change or of a data entry's edges.
+// When the drawing doesn't fit the frame, a tab can bring what it shows into view: the nodes of a change.
 function focus(ids) {
   if (O !== "h") return;
   if (ids && ids.length) {
-    const ps = ids.map(id => N.get(id)[K]).filter(Boolean);
+    const ps = ids.map(id => R.nodes.get(id)).filter(Boolean).map(r => r.p);
     const x0 = Math.min(...ps.map(p => p.x - p.hw)), x1 = Math.max(...ps.map(p => p.x + p.hw));
     const y0 = Math.min(...ps.map(p => p.y - 30)), y1 = Math.max(...ps.map(p => p.y + 40));
     // centred on each axis where it fits, else as the map opens: from the left, and centred top to bottom

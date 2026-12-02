@@ -27,6 +27,6 @@ features:
     details: Say what must never happen, and <code>check</code> fails on the edge that does it.
     link: /guide/rules
   - title: Review the architecture
-    details: A change report for each pull request, and an interactive map of the system and its data.
+    details: A change report for each pull request, and an interactive map of the system.
     link: /guide/changes
 ---

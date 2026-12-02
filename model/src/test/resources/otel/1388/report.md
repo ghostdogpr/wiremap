@@ -18,34 +18,34 @@
 
 ### Added
 
-- `adservice call flagd : feature-flag`
+- `adservice call flagd`
   - `at src/adservice/src/main/java/oteldemo/AdService.java | FlagdProvider flagdProvider = new FlagdProvider(options);`
   - `at .env | FLAGD_HOST=flagd`
-- `cartservice call flagd : feature-flag`
+- `cartservice call flagd`
   - `at src/cartservice/src/Program.cs | var flagdProvider = new FlagdProvider();`
   - `at .env | FLAGD_HOST=flagd`
-- `productcatalogservice call flagd : feature-flag`
+- `productcatalogservice call flagd`
   - `at src/productcatalogservice/main.go | openfeature.SetProvider(flagd.NewProvider())`
   - `at .env | FLAGD_HOST=flagd`
-- `recommendationservice call flagd : feature-flag`
+- `recommendationservice call flagd`
   - `at src/recommendationservice/recommendation_server.py | api.set_provider(FlagdProvider(host=os.environ.get('FLAGD_HOST', 'flagd'), port=os.environ.get('FLAGD_PORT', 8013)))`
   - `at .env | FLAGD_HOST=flagd`
 
 ### Removed
 
-- `adservice call featureflagservice : feature-flag`
+- `adservice call featureflagservice`
   - `at src/adservice/src/main/java/oteldemo/AdService.java | oteldemo.FeatureFlagServiceGrpc.newBlockingStub(`
   - `at .env | FEATURE_FLAG_GRPC_SERVICE_ADDR=featureflagservice:${FEATURE_FLAG_GRPC_SERVICE_PORT}`
-- `cartservice call featureflagservice : feature-flag`
+- `cartservice call featureflagservice`
   - `at src/cartservice/src/featureflags/FeatureFlagHelper.cs | _featureFlagServiceClient = new FeatureFlagService.FeatureFlagServiceClient(channel);`
   - `at .env | FEATURE_FLAG_GRPC_SERVICE_ADDR=featureflagservice:${FEATURE_FLAG_GRPC_SERVICE_PORT}`
 - `featureflagservice write ffs`
   - `at src/featureflagservice/lib/featureflagservice/application.ex | Featureflagservice.Repo,`
   - `at docker-compose.yml | ffspostgres:5432/ffs`
-- `productcatalogservice call featureflagservice : feature-flag`
+- `productcatalogservice call featureflagservice`
   - `at src/productcatalogservice/main.go | ffResponse, err := pb.NewFeatureFlagServiceClient(conn).GetFlag(ctx, &pb.GetFlagRequest{`
   - `at .env | FEATURE_FLAG_GRPC_SERVICE_ADDR=featureflagservice:${FEATURE_FLAG_GRPC_SERVICE_PORT}`
-- `recommendationservice call featureflagservice : feature-flag`
+- `recommendationservice call featureflagservice`
   - `at src/recommendationservice/recommendation_server.py | feature_flag_stub = demo_pb2_grpc.FeatureFlagServiceStub(ff_channel)`
   - `at .env | FEATURE_FLAG_GRPC_SERVICE_ADDR=featureflagservice:${FEATURE_FLAG_GRPC_SERVICE_PORT}`
 - `operator call featureflagservice via frontendproxy`

@@ -90,21 +90,17 @@ class ReportSuite extends munit.FunSuite {
     )
   }
 
-  test("changed data and via of edges, an edge that is built, and changed data entries") {
+  test("a changed via, an edge that is built, and an edge whose anchors alone moved") {
     val base         =
       """service checkout {
         |  call fraud planned
-        |  call payments : card
+        |  call payments
         |}
         |service fraud
         |service payments
         |actor user {
-        |  call checkout via ingress : order
+        |  call checkout via ingress
         |}
-        |
-        |data card sensitive payment
-        |data order schema api/orders.yaml#Order
-        |data receipt from order
         |""".stripMargin
     val baseEvidence =
       """service checkout {
@@ -116,23 +112,19 @@ class ReportSuite extends munit.FunSuite {
         |""".stripMargin
     val head         =
       """service checkout {
-        |  call fraud : order
-        |  call payments : card, order
+        |  call fraud
+        |  call payments
         |}
         |service fraud
         |service payments
         |actor user {
-        |  call checkout via gateway : order
+        |  call checkout via gateway
         |}
-        |
-        |data card sensitive pii
-        |data order schema api/orders.proto#Order
-        |data receipt from card, order
         |""".stripMargin
     val headEvidence =
       """service checkout {
         |  call fraud at src/checkout.go | fraud.New()
-        |  call payments at src/checkout.go | payments.New()
+        |  call payments at src/payments.go | payments.New()
         |}
         |actor user {
         |  call checkout at deploy/ingress.yaml | service: checkout
@@ -142,31 +134,24 @@ class ReportSuite extends munit.FunSuite {
       report(base, baseEvidence, head, headEvidence),
       """# Architecture change
         |
-        |3 edges changed; 3 data entries changed.
+        |2 edges changed; anchors moved on 1 edge.
         |
         |## Edges
         |
         |### Changed
         |
-        |- `checkout call fraud : order`
+        |- `checkout call fraud`
         |  - presence: `planned` → `built`
-        |  - data: none → `order`
         |  - `at src/checkout.go | fraud.New()`
-        |- `checkout call payments : card, order`
-        |  - data: `card` → `card, order`
-        |  - `at src/checkout.go | payments.New()`
-        |- `user call checkout via gateway : order`
+        |- `user call checkout via gateway`
         |  - via: `ingress` → `gateway`
         |  - `at deploy/ingress.yaml | service: checkout`
         |
-        |## Data
+        |## Anchors moved
         |
-        |- changed `data card sensitive pii`
-        |  - sensitivity: `payment` → `pii`
-        |- changed `data order schema api/orders.proto#Order`
-        |  - schema: `api/orders.yaml#Order` → `api/orders.proto#Order`
-        |- changed `data receipt from card, order`
-        |  - from: `order` → `card, order`
+        |- `checkout call payments`
+        |  - removed `at src/checkout.go | payments.New()`
+        |  - added `at src/payments.go | payments.New()`
         |""".stripMargin
     )
   }
@@ -399,11 +384,9 @@ class ReportSuite extends munit.FunSuite {
   test("an empty base, as when the base has no wiremap/, reports everything as added") {
     val head         =
       """service checkout {
-        |  write orders-db : order
+        |  write orders-db
         |}
         |store orders-db
-        |
-        |data order
         |
         |group shop {
         |  member checkout
@@ -429,7 +412,7 @@ class ReportSuite extends munit.FunSuite {
       report("", "", head, headEvidence),
       """# Architecture change
         |
-        |2 nodes added; 1 edge added; 1 data entry added; 1 group added; 1 rule added.
+        |2 nodes added; 1 edge added; 1 group added; 1 rule added.
         |
         |## Nodes
         |
@@ -442,12 +425,8 @@ class ReportSuite extends munit.FunSuite {
         |
         |### Added
         |
-        |- `checkout write orders-db : order`
+        |- `checkout write orders-db`
         |  - `at src/main.go | db.Open()`
-        |
-        |## Data
-        |
-        |- added `data order`
         |
         |## Groups
         |

@@ -15,7 +15,7 @@ wiremap view
 
 <WiremapDemo view="map" />
 
-Open the Data tab to follow one piece of data, like the customer's personal data. A model with no groups gets a box around the repository's own nodes, named after its directory, to set them apart from the outside systems.
+A model with no groups gets a box around the repository's own nodes, named after its directory, to set them apart from the outside systems.
 
 Commit `wiremap/` with your code.
 

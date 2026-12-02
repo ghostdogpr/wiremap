@@ -11,9 +11,9 @@
 
 ## Anchors moved
 
-- `recommendation call flagd : feature-flag`
+- `recommendation call flagd`
   - removed `at src/recommendation/recommendation_server.py | api.set_provider(FlagdProvider(host=os.environ.get('FLAGD_HOST', 'flagd'), port=os.environ.get('FLAGD_PORT', 8013)))`
   - added `at src/recommendation/src/main/java/oteldemo/recommendation/FeatureFlagConfiguration.java | return new FlagdProvider(FlagdOptions.builder().openTelemetry(openTelemetry).build());`
-- `recommendation call product-catalog : product`
+- `recommendation call product-catalog`
   - removed `at src/recommendation/recommendation_server.py | product_catalog_stub = demo_pb2_grpc.ProductCatalogServiceStub(pc_channel)`
   - added `at src/recommendation/src/main/java/oteldemo/recommendation/RecommendationApplication.java | @ImportGrpcClients(target = "product-catalog", types = ProductCatalogServiceBlockingStub.class)`

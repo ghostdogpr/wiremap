@@ -1,10 +1,10 @@
 #!/bin/sh
 # Regenerates the live demo of the docs site from the bookshop model in docs/demo/: it puts both models in canonical form and writes
 # docs/public/demo/bookshop.html, the viewer page that the site embeds, with the Change tab from base to head. It also writes the rules
-# page's variant, docs/demo/violation/, the head with its pii rule but not the rule's exception, so that shipping's call to the carrier
-# breaks it, and its page, docs/public/demo/bookshop-violation.html. The track changes page's variant, docs/demo/proposal/, is the head with
-# a planned notifications service that consumes order-placed, and its page, docs/public/demo/bookshop-proposal.html, has the Change tab
-# from the head to it. Last, it writes docs/public/view/index.html, the viewer the site hosts for the links of `--link`: the demo page
+# page's variant, docs/demo/violation/, the head with its rule on externals but not the rule's exception for the carrier, so that
+# shipping's call to the carrier breaks it, and its page, docs/public/demo/bookshop-violation.html. The track changes page's variant,
+# docs/demo/proposal/, is the head with a planned notifications service that consumes order-placed, and its page,
+# docs/public/demo/bookshop-proposal.html, has the Change tab from the head to it. Last, it writes docs/public/view/index.html, the viewer the site hosts for the links of `--link`: the demo page
 # with its data taken out.
 # Run it from anywhere, with the wiremap on the PATH built from this checkout, after changing the model or the viewer.
 #
@@ -18,10 +18,10 @@ mkdir -p docs/public/demo
 wiremap view --base docs/demo/base --root docs/demo/head --out docs/public/demo/bookshop.html --no-open
 
 mkdir -p docs/demo/violation/wiremap
-sed 's/^\(rule no call to any external carrying any pii\) except from shipping to carrier$/\1/' docs/demo/head/wiremap/model.txt \
+sed 's/^\(rule no call to any external except from orders\) except from shipping to carrier$/\1/' docs/demo/head/wiremap/model.txt \
   > docs/demo/violation/wiremap/model.txt
 if cmp -s docs/demo/head/wiremap/model.txt docs/demo/violation/wiremap/model.txt; then
-  echo "docs-demo.sh: the head has no pii rule with the carrier's exception to take out" >&2
+  echo "docs-demo.sh: the head has no rule on externals with the carrier's exception to take out" >&2
   exit 1
 fi
 cp docs/demo/head/wiremap/evidence.txt docs/demo/violation/wiremap/evidence.txt
@@ -30,7 +30,7 @@ wiremap view --base docs/demo/base --root docs/demo/violation --out docs/public/
 mkdir -p docs/demo/proposal/wiremap
 {
   cat docs/demo/head/wiremap/model.txt
-  printf 'service notifications planned {\n  consume order-placed planned : customer, order\n}\n'
+  printf 'service notifications planned {\n  consume order-placed planned\n}\n'
 } > docs/demo/proposal/wiremap/model.txt
 cp docs/demo/head/wiremap/evidence.txt docs/demo/proposal/wiremap/evidence.txt
 wiremap fmt --root docs/demo/proposal

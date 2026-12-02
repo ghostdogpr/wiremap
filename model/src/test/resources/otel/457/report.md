@@ -18,12 +18,12 @@
 
 ### Added
 
-- `accountingservice consume orders : order`
+- `accountingservice consume orders`
   - `at src/accountingservice/main.go | if err := kafka.StartConsumerGroup(ctx, brokerList, log); err != nil {`
   - `at src/accountingservice/kafka/consumer.go | Topic           = "orders"`
-- `checkoutservice publish orders : order`
+- `checkoutservice publish orders`
   - `at src/checkoutservice/main.go | svc.KafkaProducerClient, err = kafka.CreateKafkaProducer([]string{svc.kafkaBrokerSvcAddr}, log)`
   - `at src/checkoutservice/kafka/producer.go | Topic           = "orders"`
-- `frauddetectionservice consume orders : order`
+- `frauddetectionservice consume orders`
   - `at src/frauddetectionservice/src/main/kotlin/frauddetectionservice/main.kt | val consumer = KafkaConsumer<String, ByteArray>(props).apply {`
   - `at src/frauddetectionservice/src/main/kotlin/frauddetectionservice/main.kt | const val topic = "orders"`

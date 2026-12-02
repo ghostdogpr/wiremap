@@ -1,27 +1,27 @@
 service accounting on csharp {
-  write astronomy_db : order
-  consume orders : order
+  write astronomy_db
+  consume orders
 }
 service ad on java {
-  call flagd : feature-flag
+  call flagd
 }
 service cart on csharp {
-  call flagd : feature-flag
-  write valkey-cart : cart
+  call flagd
+  write valkey-cart
 }
 service checkout on go {
-  call cart : cart
-  call currency : money
-  call email : order-confirmation
-  call flagd : feature-flag
-  call payment : charge
-  call product-catalog : product
-  call shipping : order, quote
-  publish orders : order
+  call cart
+  call currency
+  call email
+  call flagd
+  call payment
+  call product-catalog
+  call shipping
+  publish orders
 }
 service currency on cpp
 service email on ruby {
-  call flagd : feature-flag
+  call flagd
 }
 service flagd {
   read src/flagd
@@ -30,34 +30,34 @@ service flagd-ui on elixir {
   write src/flagd
 }
 service fraud-detection on kotlin {
-  call flagd : feature-flag
-  consume orders : order
+  call flagd
+  consume orders
 }
 service frontend on typescript {
-  call ad : ad
-  call cart : cart
-  call checkout : order
-  call currency : currency, money
-  call product-catalog : product
-  call recommendation : recommendation
-  call shipping : quote
+  call ad
+  call cart
+  call checkout
+  call currency
+  call product-catalog
+  call recommendation
+  call shipping
 }
 service image-provider
 service payment on javascript {
-  call flagd : feature-flag
+  call flagd
 }
 service product-catalog on go {
-  call flagd : feature-flag
-  read astronomy_db : product
+  call flagd
+  read astronomy_db
 }
 service quote on php
 service recommendation on java {
-  call flagd : feature-flag
-  call product-catalog : product
+  call flagd
+  call product-catalog
 }
 service shipping on rust {
-  call flagd : feature-flag
-  call quote : quote
+  call flagd
+  call quote
 }
 store astronomy_db on postgres
 store src/flagd
@@ -67,19 +67,7 @@ actor operator {
   call flagd-ui via frontend-proxy
 }
 actor user {
-  call flagd via frontend-proxy : feature-flag
-  call frontend via frontend-proxy : ad, cart, currency, order, product, quote
-  call image-provider via frontend-proxy : product
+  call flagd via frontend-proxy
+  call frontend via frontend-proxy
+  call image-provider via frontend-proxy
 }
-
-data ad schema pb/demo.proto
-data cart schema pb/demo.proto#Cart
-data charge schema pb/demo.proto sensitive payment
-data currency schema pb/demo.proto
-data feature-flag
-data money schema pb/demo.proto#Money
-data order schema pb/demo.proto#OrderResult sensitive payment
-data order-confirmation schema pb/demo.proto sensitive pii
-data product schema pb/demo.proto#Product
-data quote schema pb/demo.proto sensitive pii
-data recommendation schema pb/demo.proto

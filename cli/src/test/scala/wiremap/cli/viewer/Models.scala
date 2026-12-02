@@ -40,39 +40,39 @@ object Models {
   // itself, on a service in nested groups and on one beside its store, and techs under the names of services, stores and a channel.
   val tangled: String =
     """service accounts {
-      |  call ledger : account
-      |  read accounts-db : account
+      |  call ledger
+      |  read accounts-db
       |}
       |service ledger on scala {
-      |  call accounts : account
-      |  call ledger : entry
-      |  write ledger-db : entry
-      |  publish events : entry
-      |  consume events : entry
+      |  call accounts
+      |  call ledger
+      |  write ledger-db
+      |  publish events
+      |  consume events
       |}
       |service notifier {
-      |  call mail.example.com : account
-      |  consume events : entry
+      |  call mail.example.com
+      |  consume events
       |}
       |service reporting-and-reconciliation-batch-processor {
-      |  read ledger-db : entry
-      |  consume events : entry
+      |  read ledger-db
+      |  consume events
       |}
       |service search on go {
-      |  call search : entry
-      |  consume events : entry
-      |  write search-index : entry
+      |  call search
+      |  consume events
+      |  write search-index
       |}
       |service 注文サービス {
-      |  consume events : entry
-      |  call ledger planned : entry
+      |  consume events
+      |  call ledger planned
       |}
       |service archiver on python planned {
-      |  consume events planned : entry
+      |  consume events planned
       |}
       |service gateway {
-      |  call accounts : account
-      |  call ledger : entry
+      |  call accounts
+      |  call ledger
       |}
       |store accounts-db
       |store ledger-db on postgres
@@ -81,17 +81,14 @@ object Models {
       |channel events on kafka
       |external mail.example.com outside
       |external partner-webhooks outside {
-      |  call gateway : entry
+      |  call gateway
       |}
       |actor user {
-      |  call gateway via edge-proxy : account
+      |  call gateway via edge-proxy
       |}
       |actor operator {
-      |  call reporting-and-reconciliation-batch-processor : entry
+      |  call reporting-and-reconciliation-batch-processor
       |}
-      |
-      |data account sensitive pii
-      |data entry
       |
       |group core {
       |  member gateway
@@ -132,16 +129,16 @@ object Models {
       // Calls go to later services, so that most of the graph flows one way, plus a few calls back.
       val calls    = (0 until 2).map(_ => i + 1 + next(8)).filter(_ < services.size).map(services).distinct
       val back     = if (i % 17 == 16) List(services(i / 2)) else Nil
-      val write    = if (i % 3 == 0) List(s"  write ${stores(i / 3 % stores.size)} : record") else Nil
-      val read     = if (i % 5 == 1) List(s"  read ${stores(next(stores.size))} : record") else Nil
-      val publish  = if (i % 4 == 0) List(s"  publish ${channels(next(channels.size))} : event") else Nil
-      val consume  = if (i % 4 == 2) List(s"  consume ${channels(next(channels.size))} : event") else Nil
+      val write    = if (i % 3 == 0) List(s"  write ${stores(i / 3 % stores.size)}") else Nil
+      val read     = if (i % 5 == 1) List(s"  read ${stores(next(stores.size))}") else Nil
+      val publish  = if (i % 4 == 0) List(s"  publish ${channels(next(channels.size))}") else Nil
+      val consume  = if (i % 4 == 2) List(s"  consume ${channels(next(channels.size))}") else Nil
       val external = if (i % 9 == 4) List(s"  call ${externals(next(externals.size))}") else Nil
-      val edges    = ((calls ++ back).distinct.sorted.map(c => s"  call $c : record") ++ external).sorted ++ read ++ write ++ publish ++ consume
+      val edges    = ((calls ++ back).distinct.sorted.map(c => s"  call $c") ++ external).sorted ++ read ++ write ++ publish ++ consume
       val lang     = if (i % 3 == 1) " on scala" else ""
       if (edges.isEmpty) s"service $s$lang" else (s"service $s$lang {" +: edges :+ "}").mkString("\n")
     }
-    val actors                = List("actor user {", "  call svc-00 : record", "  call svc-01 : record", "}", "actor operator {", "  call svc-30", "}")
+    val actors                = List("actor user {", "  call svc-00", "  call svc-01", "}", "actor operator {", "  call svc-30", "}")
     val groups                = (0 until 10).map { k =>
       val members = (services.slice(k * 6, k * 6 + 4) ++ stores.slice(k * 2, k * 2 + 1)).sorted
       (s"group team-$k {" +: members.map(m => s"  member $m") :+ "}").mkString("\n")
@@ -151,6 +148,6 @@ object Models {
     (lines ++ stores.zipWithIndex.map((s, i) => s"store $s${tech(i, "postgres")}") ++ channels.zipWithIndex.map((c, i) =>
       s"channel $c${tech(i, "kafka")}"
     ) ++ externals.map(e => s"external $e outside") ++ actors)
-      .mkString("", "\n", "\n\ndata event\ndata record\n\n") + groups.mkString("", "\n", "\n")
+      .mkString("", "\n", "\n\n") + groups.mkString("", "\n", "\n")
   }
 }

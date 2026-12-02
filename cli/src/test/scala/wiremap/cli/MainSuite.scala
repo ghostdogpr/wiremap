@@ -35,11 +35,9 @@ class MainSuite extends munit.FunSuite {
 
   private val model =
     """service checkout on go {
-      |  write orders-db : order
+      |  write orders-db
       |}
       |store orders-db on postgres
-      |
-      |data order
       |
       |rule no write to orders-db except from checkout
       |""".stripMargin
@@ -112,7 +110,7 @@ class MainSuite extends munit.FunSuite {
       run(root, "check"),
       Result(
         1,
-        """wiremap/model.txt:2: checkout write orders-db breaks `rule no write to orders-db` (line 8)
+        """wiremap/model.txt:2: checkout write orders-db breaks `rule no write to orders-db` (line 6)
           |  at main.go | db.Open() (wiremap/evidence.txt:4)
           |wiremap/evidence.txt:4: the snippet does not appear in `main.go`
           |  at main.go | db.Open()
@@ -136,10 +134,10 @@ class MainSuite extends munit.FunSuite {
   }
 
   test("check fails on a file that isn't canonical and on a root with no model") {
-    val root  = repository(model = model.replace("data order\n", "data   order\n"))
+    val root  = repository(model = model.replace("store orders-db on postgres\n", "store orders-db   on postgres\n"))
     assertEquals(
       run(root, "check"),
-      Result(1, "wiremap/model.txt:6: not in canonical form (wiremap fmt fixes it): expected `data order`\n1 problem\n", "", Nil)
+      Result(1, "wiremap/model.txt:4: not in canonical form (wiremap fmt fixes it): expected `store orders-db on postgres`\n1 problem\n", "", Nil)
     )
     val empty = Files.createTempDirectory("wiremap-cli-test")
     assertEquals(
@@ -150,7 +148,7 @@ class MainSuite extends munit.FunSuite {
 
   test("fmt rewrites the files that aren't canonical, prints them, and changes nothing the second time") {
     val messy =
-      "store orders-db   on postgres\r\n# the service\nservice checkout on go {\n    write orders-db: order\n}\n\n\ndata order\nrule no write to orders-db except from checkout"
+      "store orders-db   on postgres\r\n# the service\nservice checkout on go {\n    write orders-db\n}\n\n\nrule no write to orders-db except from checkout"
     val root  = repository(model = messy)
     assertEquals(run(root, "fmt"), Result(0, "wiremap/model.txt\n", "", Nil))
     assertEquals(read(root, "wiremap/model.txt"), s"# the service\n$model")
@@ -161,7 +159,7 @@ class MainSuite extends munit.FunSuite {
   }
 
   test("fmt refuses files that don't parse: it prints their syntax problems and changes nothing") {
-    val broken = "service checkout {\n  write orders-db : order\n"
+    val broken = "service checkout {\n  write orders-db\n"
     val messy  = evidence.replace("  at deploy.yaml | checkout:", "    at deploy.yaml | checkout:")
     val root   = repository(model = broken, evidence = messy)
     val result = run(root, "fmt", "--root", root.toString)
@@ -173,7 +171,7 @@ class MainSuite extends munit.FunSuite {
   }
 
   test("fmt --root link/.. rewrites the parent of the link's target, not the current directory") {
-    val messy  = model.replace("data order\n", "data   order\n")
+    val messy  = model.replace("store orders-db on postgres\n", "store orders-db   on postgres\n")
     val target = repository(model = messy)
     val cwd    = repository(model = messy)
     Files.createDirectories(target.resolve("sub")): Unit
@@ -183,17 +181,20 @@ class MainSuite extends munit.FunSuite {
     assertEquals(read(cwd, "wiremap/model.txt"), messy)
   }
 
-  private val headModel = model.replace("data order\n", "data order sensitive pii\n")
+  private val headModel = model.replace("  write orders-db\n", "  write orders-db via pgbouncer\n")
 
   private val headReport =
     """# Architecture change
       |
-      |1 data entry changed.
+      |1 edge changed.
       |
-      |## Data
+      |## Edges
       |
-      |- changed `data order sensitive pii`
-      |  - sensitivity: none → `pii`
+      |### Changed
+      |
+      |- `checkout write orders-db via pgbouncer`
+      |  - via: none → `pgbouncer`
+      |  - `at main.go | db.Open()`
       |""".stripMargin
 
   test("report prints the change from the base to the head in Markdown, the same bytes every time") {
@@ -207,7 +208,7 @@ class MainSuite extends munit.FunSuite {
     val base   = Files.createTempDirectory("wiremap-cli-test")
     val result = run(repository(), "report", "--base", base.toString)
     assertEquals(result.code, 0)
-    assert(result.out.startsWith("# Architecture change\n\n2 nodes added; 1 edge added; 1 data entry added; 1 rule added.\n"), result.out)
+    assert(result.out.startsWith("# Architecture change\n\n2 nodes added; 1 edge added; 1 rule added.\n"), result.out)
   }
 
   test("report exits 1 with the problems on stderr when a model doesn't parse, or the base isn't a directory") {

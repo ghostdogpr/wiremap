@@ -153,19 +153,17 @@ class LayoutSuite extends munit.FunSuite {
   // The model of the channel test below: two services calling each other, with a channel and a store between them.
   private val pair: String =
     """service agenda {
-      |  call dispatcher : seat
-      |  write cache : seat
+      |  call dispatcher
+      |  write cache
       |  consume seating
       |}
       |service dispatcher {
-      |  call agenda : seat
-      |  write cache : seat
+      |  call agenda
+      |  write cache
       |  publish seating
       |}
       |store cache
       |channel seating
-      |
-      |data seat
       |""".stripMargin
 
   // An edge's path sampled every unit, the one-unit cells those samples fall in, and its ends.
@@ -296,7 +294,6 @@ class LayoutSuite extends munit.FunSuite {
     val model    = Models.model(Models.large)
     val shuffled = Model(
       model.nodes.reverse.map(n => n.copy(edges = n.edges.reverse)),
-      model.data.reverse,
       model.groups.reverse.map(g => g.copy(members = g.members.reverse)),
       model.rules,
       Nil
