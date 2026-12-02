@@ -10,7 +10,7 @@ service cartservice as CartService on csharp {
 }
 service checkoutservice as CheckoutService on go {
   call cartservice : cart
-  call currencyservice : currency-conversion
+  call currencyservice : money
   call emailservice : order-confirmation
   call paymentservice : charge
   call productcatalogservice : product
@@ -27,7 +27,7 @@ service frontend on typescript {
   call adservice : ad
   call cartservice : cart
   call checkoutservice : order
-  call currencyservice : currency, currency-conversion
+  call currencyservice : currency, money
   call productcatalogservice : product
   call recommendationservice : recommendation
   call shippingservice : quote
@@ -54,8 +54,8 @@ data ad schema pb/demo.proto
 data cart schema pb/demo.proto#Cart
 data charge schema pb/demo.proto sensitive payment
 data currency schema pb/demo.proto
-data currency-conversion schema pb/demo.proto#CurrencyConversionRequest
 data feature-flag schema pb/demo.proto
+data money schema pb/demo.proto#Money
 data order schema pb/demo.proto#OrderResult sensitive payment
 data order-confirmation schema pb/demo.proto sensitive pii
 data product schema pb/demo.proto#Product
