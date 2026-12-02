@@ -9,7 +9,7 @@ import scala.jdk.CollectionConverters.*
 
 // The plugin's bin/wiremap, run by sh in a copy of the plugin with its own version file, a fake release served from a directory through
 // install.sh's WIREMAP_BASE_URL, a temporary HOME and a PATH with no other wiremap: no network, and nothing outside the test is touched.
-class BinSuite extends munit.FunSuite {
+class BinSuite extends munit.FunSuite with TemporaryFiles {
 
   /**
     * What a run of bin/wiremap printed and returned.
@@ -47,7 +47,7 @@ class BinSuite extends munit.FunSuite {
 
   // A copy of the plugin whose skill needs this version.
   private def plugin(version: String): Path = {
-    val root = Files.createTempDirectory("wiremap-bin-test")
+    val root = temporaryDirectory()
     Files.createDirectories(root.resolve("bin")): Unit
     Files.copy(checkout.resolve("bin/wiremap"), root.resolve("bin/wiremap")): Unit
     Files.copy(checkout.resolve("install.sh"), root.resolve("install.sh")): Unit
@@ -57,9 +57,9 @@ class BinSuite extends munit.FunSuite {
 
   // A release page for these versions, with an archive for every platform install.sh knows.
   private def releases(versions: String*): Path = {
-    val base = Files.createTempDirectory("wiremap-bin-test")
+    val base = temporaryDirectory()
     versions.foreach { version =>
-      val build = Files.createTempDirectory("wiremap-bin-test")
+      val build = temporaryDirectory()
       stub(build.resolve("wiremap"), version, "release")
       val dir   = Files.createDirectories(base.resolve(s"download/v$version"))
       for {
@@ -78,8 +78,9 @@ class BinSuite extends munit.FunSuite {
   private def command(cwd: Path, args: String*): Result = runIn(cwd, Map("PATH" -> systemPath.mkString(":")), args*)
 
   private def runIn(cwd: Path, env: Map[String, String], args: String*): Result = {
-    val out     = Files.createTempFile("wiremap-bin-test", ".out")
-    val err     = Files.createTempFile("wiremap-bin-test", ".err")
+    val output  = temporaryDirectory()
+    val out     = output.resolve("out")
+    val err     = output.resolve("err")
     val builder = new ProcessBuilder(args*).directory(cwd.toFile).redirectOutput(out.toFile).redirectError(err.toFile)
     builder.environment().clear()
     builder.environment().putAll(env.asJava)
@@ -109,7 +110,7 @@ class BinSuite extends munit.FunSuite {
 
   test("the first run downloads the skill's release into ~/.cache/wiremap/<version>/, and later runs use it with no download") {
     val root    = plugin("0.10.0")
-    val home    = Files.createTempDirectory("wiremap-bin-test")
+    val home    = temporaryDirectory()
     val base    = releases("0.9.0", "0.10.0", "0.11.0")
     val env     = Map("WIREMAP_BASE_URL" -> base.toUri.toString.stripSuffix("/"))
     val cache   = home.resolve(".cache/wiremap/0.10.0")
@@ -127,7 +128,7 @@ class BinSuite extends munit.FunSuite {
 
   test("the cache is under XDG_CACHE_HOME when it is set, and WIREMAP_CACHE_DIR when that is") {
     val root  = plugin("0.10.0")
-    val home  = Files.createTempDirectory("wiremap-bin-test")
+    val home  = temporaryDirectory()
     val url   = releases("0.10.0").toUri.toString.stripSuffix("/")
     val xdg   = home.resolve("xdg")
     val other = home.resolve("other")
@@ -141,20 +142,20 @@ class BinSuite extends munit.FunSuite {
 
   test("a wiremap installed on the PATH runs when its version is at least the skill's, comparing each number") {
     val root = plugin("0.10.0")
-    val home = Files.createTempDirectory("wiremap-bin-test")
+    val home = temporaryDirectory()
     val env  = Map("WIREMAP_BASE_URL" -> releases("0.10.0").toUri.toString.stripSuffix("/"))
     List("0.10.0", "0.10.1", "0.11.0", "1.0.0", "0.10.0+3-1a2b3c4d").foreach { version =>
-      val bin = stub(Files.createTempDirectory("wiremap-bin-test").resolve("wiremap"), version, "installed").getParent
+      val bin = stub(temporaryDirectory().resolve("wiremap"), version, "installed").getParent
       assertEquals(wiremap(root, home, List(bin), env, "check"), Result(0, s"installed $version: check\n", ""), version)
     }
     List("0.9.0", "0.9.10", "0.2.5", "0.0.0+3-1a2b3c4d", "nonsense").foreach { version =>
-      val bin = stub(Files.createTempDirectory("wiremap-bin-test").resolve("wiremap"), version, "installed").getParent
+      val bin = stub(temporaryDirectory().resolve("wiremap"), version, "installed").getParent
       assertEquals(wiremap(root, home, List(bin), env, "check").out, "release 0.10.0: check\n", version)
     }
   }
 
   test("another copy of the plugin on the PATH runs its own release, and the copies don't check each other forever") {
-    val home  = Files.createTempDirectory("wiremap-bin-test")
+    val home  = temporaryDirectory()
     val env   = Map("WIREMAP_BASE_URL" -> releases("0.9.0", "0.10.0", "0.11.0").toUri.toString.stripSuffix("/"))
     val older = plugin("0.9.0")
     val newer = plugin("0.11.0")
@@ -167,7 +168,7 @@ class BinSuite extends munit.FunSuite {
   }
 
   test("a missing release or version file fails with a message") {
-    val home    = Files.createTempDirectory("wiremap-bin-test")
+    val home    = temporaryDirectory()
     val missing = wiremap(plugin("0.10.0"), home, Nil, Map("WIREMAP_BASE_URL" -> releases("0.9.0").toUri.toString.stripSuffix("/")), "check")
     assertEquals(missing.code, 1)
     assert(missing.err.contains("wiremap install: could not download"), missing.err)

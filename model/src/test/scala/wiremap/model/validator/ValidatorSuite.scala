@@ -3,7 +3,7 @@ package validator
 
 import java.nio.file.Files
 
-class ValidatorSuite extends munit.FunSuite {
+class ValidatorSuite extends munit.FunSuite with Fixture {
 
   private val baseModel =
     """service a {
@@ -25,7 +25,7 @@ class ValidatorSuite extends munit.FunSuite {
   private val baseFiles = List("deploy.yaml" -> "a:\nb:\nc:\nd:\n", "src/a.go" -> "b.New()\nc.New()\nd.New()\n")
 
   private def check(model: String, evidence: String, files: (String, String)*): List[String] =
-    Fixture.problems(model, evidence, (baseFiles ++ files)*)
+    problems(model, evidence, (baseFiles ++ files)*)
 
   private def m(line: Int, message: String) = s"wiremap/model.txt:$line: $message"
   private def e(line: Int, message: String) = s"wiremap/evidence.txt:$line: $message"
@@ -37,7 +37,7 @@ class ValidatorSuite extends munit.FunSuite {
   // Encoding
 
   test("both files must exist") {
-    val root = Files.createTempDirectory("wiremap-test")
+    val root = temporaryDirectory()
     assertEquals(
       Wiremap.validate(root).map(_.render),
       List("wiremap/model.txt: the file does not exist", "wiremap/evidence.txt: the file does not exist")
@@ -45,23 +45,23 @@ class ValidatorSuite extends munit.FunSuite {
   }
 
   test("wiremap/ and its files are not symbolic links") {
-    val linkedDirectory = Files.createTempDirectory("wiremap-test")
-    Fixture.write(linkedDirectory, "metadata/model.txt", baseModel)
-    Fixture.write(linkedDirectory, "metadata/evidence.txt", baseEvidence)
+    val linkedDirectory = temporaryDirectory()
+    write(linkedDirectory, "metadata/model.txt", baseModel)
+    write(linkedDirectory, "metadata/evidence.txt", baseEvidence)
     Files.createSymbolicLink(linkedDirectory.resolve("wiremap"), linkedDirectory.resolve("metadata")): Unit
     assertEquals(
       Wiremap.validate(linkedDirectory).map(_.render),
       List("wiremap/model.txt: `wiremap/` is a symbolic link", "wiremap/evidence.txt: `wiremap/` is a symbolic link")
     )
-    val linkedFile      = Fixture.repository(baseModel, baseEvidence, baseFiles*)
-    Fixture.write(linkedFile, "metadata/model.txt", baseModel)
+    val linkedFile      = repository(baseModel, baseEvidence, baseFiles*)
+    write(linkedFile, "metadata/model.txt", baseModel)
     Files.delete(linkedFile.resolve(Wiremap.ModelFile))
     Files.createSymbolicLink(linkedFile.resolve(Wiremap.ModelFile), linkedFile.resolve("metadata/model.txt")): Unit
     assertEquals(Wiremap.validate(linkedFile).map(_.render), List("wiremap/model.txt: the file is a symbolic link"))
   }
 
   test("both files must be UTF-8") {
-    val root = Fixture.repository(baseModel, baseEvidence)
+    val root = repository(baseModel, baseEvidence)
     Files.write(root.resolve(Wiremap.ModelFile), "service a\nservice \u00e9\n".getBytes("ISO-8859-1")): Unit
     assertEquals(Wiremap.validate(root).map(_.render), List(m(2, "the line is not valid UTF-8")))
     Files.write(root.resolve(Wiremap.ModelFile), baseModel.getBytes("UTF-8")): Unit
@@ -859,7 +859,7 @@ class ValidatorSuite extends munit.FunSuite {
       "  at /deploy.yaml | b:\n  at deploy\\b.yaml | b:\n  at ./deploy.yaml | b:\n  at src//a.go | b:\n  at wiremap/model.txt | b\n"
     )
     // In a directory with nothing above it, so that no `.git` above the temporary directory is the git root.
-    val root     = Fixture.repositoryIn(Fixture.detachedDirectory(), baseModel, evidence, baseFiles*)
+    val root     = repositoryIn(detachedDirectory(), baseModel, evidence, baseFiles*)
     assertEquals(
       Wiremap.validate(root).map(_.render),
       List(
@@ -879,7 +879,7 @@ class ValidatorSuite extends munit.FunSuite {
     val evidence = baseEvidence
       .replace("  at deploy.yaml | b:\n", "  at Deploy.yaml | b:\n  at src | b:\n")
       .replace("call b at src/a.go | b.New()", "call b at src/link.go | b.New()")
-    val root     = Fixture.repository(baseModel, evidence, baseFiles*)
+    val root     = repository(baseModel, evidence, baseFiles*)
     Files.createSymbolicLink(root.resolve("src/link.go"), root.resolve("src/a.go")): Unit
     assertEquals(
       Wiremap.validate(root).map(_.render),
@@ -896,16 +896,16 @@ class ValidatorSuite extends munit.FunSuite {
   }
 
   test("a symbolic link above the repository root is followed, and one in a directory segment is not") {
-    val root = Fixture.repository(baseModel, baseEvidence.replace("call b at src/a.go", "call b at lnk/a.go"), baseFiles*)
+    val root = repository(baseModel, baseEvidence.replace("call b at src/a.go", "call b at lnk/a.go"), baseFiles*)
     Files.createSymbolicLink(root.resolve("lnk"), root.resolve("src")): Unit
-    val link = Files.createTempDirectory("wiremap-test").resolve("repository")
+    val link = temporaryDirectory().resolve("repository")
     Files.createSymbolicLink(link, root): Unit
     assertEquals(Wiremap.validate(link).map(_.render), List(e(3, "`lnk/a.go` goes through a symbolic link\n  at lnk/a.go | b.New()")))
   }
 
   // A git repository at `git`, holding the files given, with the model of `root` inside it.
   private def gitRepository(root: String, model: String, evidence: String, files: (String, String)*): java.nio.file.Path =
-    gitRepositoryIn(Files.createTempDirectory("wiremap-test"), root, model, evidence, files*)
+    gitRepositoryIn(temporaryDirectory(), root, model, evidence, files*)
 
   private def gitRepositoryIn(
     git: java.nio.file.Path,
@@ -915,9 +915,9 @@ class ValidatorSuite extends munit.FunSuite {
     files: (String, String)*
   ): java.nio.file.Path = {
     Files.createDirectory(git.resolve(".git")): Unit
-    Fixture.write(git, s"$root/${Wiremap.ModelFile}", model)
-    Fixture.write(git, s"$root/${Wiremap.EvidenceFile}", evidence)
-    files.foreach((path, content) => Fixture.write(git, path, content))
+    write(git, s"$root/${Wiremap.ModelFile}", model)
+    write(git, s"$root/${Wiremap.EvidenceFile}", evidence)
+    files.foreach((path, content) => write(git, path, content))
     git
   }
 
@@ -926,7 +926,7 @@ class ValidatorSuite extends munit.FunSuite {
     val evidence = baseEvidence.replace("call b at src/a.go | b.New()", "call b at /shared/client.go | b.New()")
     val files    = List("services/a/deploy.yaml" -> "a:\nb:\n", "shared/client.go" -> "b.New()\n")
     // With nothing above it, so that once its .git is removed no .git above the temporary directory takes its place.
-    val git      = gitRepositoryIn(Fixture.detachedDirectory(), "services/a", model, evidence, files*)
+    val git      = gitRepositoryIn(detachedDirectory(), "services/a", model, evidence, files*)
     assertEquals(Wiremap.validate(git.resolve("services/a")).map(_.render), Nil)
     // A worktree's .git is a file.
     Files.delete(git.resolve(".git"))
@@ -979,7 +979,7 @@ class ValidatorSuite extends munit.FunSuite {
     val files    = List("services/billing/deploy.yaml" -> "billing:\n", "services/orders/main.go" -> "client := billing.NewClient(cfg.BillingAddr)\n")
     val git      = gitRepository("services/billing", model, evidence, files*)
     assertEquals(Wiremap.validate(git.resolve("services/billing")).map(_.render), Nil)
-    Fixture.write(git, "services/orders/main.go", "client := billing.Dial(cfg.BillingAddr)\n")
+    write(git, "services/orders/main.go", "client := billing.Dial(cfg.BillingAddr)\n")
     assertEquals(
       Wiremap.validate(git.resolve("services/billing")).map(_.render),
       List(e(5, "the snippet does not appear in `/services/orders/main.go`\n  at /services/orders/main.go | billing.NewClient(cfg.BillingAddr)"))

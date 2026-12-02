@@ -26,6 +26,20 @@ const page = "file://" + resolve(pageArg), out = resolve(outArg), name = nameArg
 mkdirSync(out, { recursive: true });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// The browsers still running and their profiles, killed and removed however the script ends: an error, an exit or a signal.
+const browsers = new Set();
+const removeProfile = browser => {
+  browsers.delete(browser);
+  rmSync(browser.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+};
+process.on("exit", () => {
+  for (const browser of [...browsers]) {
+    browser.chrome.kill("SIGKILL");
+    removeProfile(browser);
+  }
+});
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) process.on(signal, () => process.exit(code));
+
 // One fresh browser per shot, as a session reused across sizes after a full-page capture can stall.
 async function launch() {
   const port = 9300 + Math.floor(Math.random() * 600);
@@ -34,7 +48,15 @@ async function launch() {
     "--no-first-run", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
   let spawnError = null;
   chrome.on("error", e => { spawnError = e; }); // a missing binary, reported below instead of ending the process
-  const quit = async () => { chrome.kill(); await sleep(150); rmSync(profile, { recursive: true, force: true }); };
+  const browser = { chrome, profile };
+  browsers.add(browser);
+  // Chromium must have exited before its profile goes, or it writes in the profile while it is being removed.
+  const quit = async () => {
+    const exited = chrome.exitCode !== null || chrome.signalCode !== null || spawnError ? Promise.resolve() : new Promise(r => chrome.once("exit", r));
+    chrome.kill();
+    if (!(await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]))) chrome.kill("SIGKILL");
+    removeProfile(browser);
+  };
   // Chromium and its profile go when any step of the startup fails too.
   try {
     let url;

@@ -36,6 +36,8 @@ try {
   --dot: #1a2030;
   --node-bg: #121724;
   --node-bg-2: #171d2c;
+  --node-mix: 42%; /* how much of its kind's colour a node's outline takes, over --node-mix-with */
+  --node-mix-with: var(--line-2);
   --k-service: #8b9dff;
   --k-job: #b5d95a;
   --k-store: #f3b64a;
@@ -52,7 +54,7 @@ try {
     color-scheme: light;
     --bg: #f5f6fa; --bg-2: #eef0f6; --surface: #ffffff; --surface-2: #f1f3f8; --surface-3: #e8ebf3;
     --line: #e3e6ee; --line-2: #d3d8e3; --fg: #131722; --fg-2: #3a4152; --muted: #626b80; --faint: #a3abbd;
-    --edge: #848da0; --edge-2: #6f7890; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc;
+    --edge: #848da0; --edge-2: #6f7890; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc; --node-mix: 60%; --node-mix-with: var(--edge);
     --k-service: #4b5fe0; --k-job: #6a8a12; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
     --add: #17a052; --del: #d93d3d; --mod: #d8670c; --warn: #b88a00;
     --g0: #b9651c; --g1: #23864f; --g2: #2d6cc2; --g3: #a23fae;
@@ -63,7 +65,7 @@ try {
   color-scheme: light;
   --bg: #f5f6fa; --bg-2: #eef0f6; --surface: #ffffff; --surface-2: #f1f3f8; --surface-3: #e8ebf3;
   --line: #e3e6ee; --line-2: #d3d8e3; --fg: #131722; --fg-2: #3a4152; --muted: #626b80; --faint: #a3abbd;
-  --edge: #848da0; --edge-2: #6f7890; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc;
+  --edge: #848da0; --edge-2: #6f7890; --dot: #e1e4ec; --node-bg: #ffffff; --node-bg-2: #f7f8fc; --node-mix: 60%; --node-mix-with: var(--edge);
   --k-service: #4b5fe0; --k-job: #6a8a12; --k-store: #b97a10; --k-channel: #0c9884; --k-external: #d6405c; --k-actor: #8d45dc;
   --add: #17a052; --del: #d93d3d; --mod: #d8670c; --warn: #b88a00;
   --g0: #b9651c; --g1: #23864f; --g2: #2d6cc2; --g3: #a23fae;
@@ -214,8 +216,8 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 .k-service { --c: var(--k-service); } .k-job { --c: var(--k-job); } .k-store { --c: var(--k-store); } .k-channel { --c: var(--k-channel); }
 .k-external { --c: var(--k-external); } .k-actor { --c: var(--k-actor); }
 .node { cursor: pointer; transition: opacity .3s; outline: none; }
-.node .shape { fill: var(--node-bg); stroke: color-mix(in srgb, var(--c) 42%, var(--line-2)); stroke-width: 1.2; transition: stroke .25s, fill .25s; }
-.node .shape2 { fill: var(--node-bg-2); stroke: color-mix(in srgb, var(--c) 42%, var(--line-2)); stroke-width: 1.2; transition: stroke .25s; }
+.node .shape { fill: var(--node-bg); stroke: color-mix(in srgb, var(--c) var(--node-mix), var(--node-mix-with)); stroke-width: 1.2; transition: stroke .25s, fill .25s; }
+.node .shape2 { fill: var(--node-bg-2); stroke: color-mix(in srgb, var(--c) var(--node-mix), var(--node-mix-with)); stroke-width: 1.2; transition: stroke .25s; }
 .node.outside .shape, .node.outside .shape2 { stroke-dasharray: 4 3; }
 .node.planned .shape, .node.planned .shape2, .node.planned .hubring { stroke-dasharray: 1.5 3; }
 .node.planned { opacity: .7; }

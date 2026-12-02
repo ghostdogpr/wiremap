@@ -2,7 +2,7 @@ package wiremap.model
 
 import java.nio.file.{Files, Path, Paths}
 
-class SpecExampleSuite extends munit.FunSuite {
+class SpecExampleSuite extends munit.FunSuite with Fixture {
 
   private def spec: String = {
     def find(dir: Path): Option[Path] =
@@ -27,7 +27,7 @@ class SpecExampleSuite extends munit.FunSuite {
 
   test("the spec's example is valid") {
     val evidence = block("wiremap/evidence.txt")
-    assertEquals(Fixture.problems(block("wiremap/model.txt"), evidence, Fixture.filesFor(evidence)*), Nil)
+    assertEquals(problems(block("wiremap/model.txt"), evidence, filesFor(evidence)*), Nil)
   }
 
   test("the spec's example fails when checkout writes invoices-db") {
@@ -39,10 +39,10 @@ class SpecExampleSuite extends munit.FunSuite {
       "  write orders-db at services/checkout/main.go",
       "  write invoices-db at services/checkout/main.go | invoices := store.Open(cfg.InvoicesDSN)\n  write orders-db at services/checkout/main.go"
     )
-    val files    = Fixture.filesFor(evidence)
+    val files    = filesFor(evidence)
     val anchor   = "\n  at services/checkout/main.go | invoices := store.Open(cfg.InvoicesDSN) (wiremap/evidence.txt:18)"
     assertEquals(
-      Fixture.problems(model, evidence, files*),
+      problems(model, evidence, files*),
       List(
         s"wiremap/model.txt:10: checkout write invoices-db breaks `rule no read from group orders to invoices-db` (line 43)$anchor",
         s"wiremap/model.txt:10: checkout write invoices-db breaks `rule no write to invoices-db except from group payments` (line 45)$anchor"

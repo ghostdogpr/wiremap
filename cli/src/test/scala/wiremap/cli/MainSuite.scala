@@ -7,7 +7,7 @@ import java.nio.file.attribute.{PosixFileAttributeView, PosixFilePermissions}
 
 import scala.collection.mutable.ListBuffer
 
-class MainSuite extends munit.FunSuite {
+class MainSuite extends munit.FunSuite with TemporaryFiles {
 
   /**
     * What a command line printed and returned, and the pages it asked the browser to open.
@@ -55,7 +55,7 @@ class MainSuite extends munit.FunSuite {
       |""".stripMargin
 
   private def repository(model: String = model, evidence: String = evidence, files: Map[String, String] = Map.empty): Path = {
-    val root  = Files.createTempDirectory("wiremap-cli-test")
+    val root  = temporaryDirectory()
     val known = Map("deploy.yaml" -> "checkout:\norders-db:\n  image: postgres:16\n", "go.mod" -> "go 1.22\n", "main.go" -> "db.Open()\n")
     (known ++ files ++ Map("wiremap/model.txt" -> model, "wiremap/evidence.txt" -> evidence)).foreach((path, content) => write(root, path, content))
     root
@@ -67,7 +67,7 @@ class MainSuite extends munit.FunSuite {
   }
 
   test("no arguments or --help print the usage and exit 0, --version prints the version") {
-    val cwd = Files.createTempDirectory("wiremap-cli-test")
+    val cwd = temporaryDirectory()
     List(Nil, List("--help"), List("view", "-h")).foreach { args =>
       val result = run(cwd, args*)
       assertEquals(result.code, 0)
@@ -78,7 +78,7 @@ class MainSuite extends munit.FunSuite {
   }
 
   test("-v and -h are an option's value after --root, --base or --out") {
-    val cwd = Files.createTempDirectory("wiremap-cli-test")
+    val cwd = temporaryDirectory()
     assertEquals(run(cwd, "view", "--root", repository().toString, "--out", "-v"), Result(0, s"${cwd.resolve("-v")}\n", "", Nil))
     assertEquals(run(repository(), "report", "--base", "-h"), Result(1, "", "wiremap: `-h` is not a directory\n", Nil))
   }
@@ -101,7 +101,7 @@ class MainSuite extends munit.FunSuite {
   test("check prints nothing and exits 0 on a sound model, from the current directory by default") {
     val root = repository()
     assertEquals(run(root, "check"), Result(0, "", "", Nil))
-    assertEquals(run(Files.createTempDirectory("wiremap-cli-test"), "check", "--root", root.toString), Result(0, "", "", Nil))
+    assertEquals(run(temporaryDirectory(), "check", "--root", root.toString), Result(0, "", "", Nil))
   }
 
   test("check prints each problem with its location, rule violations and stale anchors followed by their evidence, then a count") {
@@ -124,7 +124,7 @@ class MainSuite extends munit.FunSuite {
 
   test("check under --root prefixes each problem with the root as given, and exits 1 when the root isn't a directory") {
     val root    = repository(model = model.replace(" except from checkout", ""), files = Map("main.go" -> "db.Dial()\n"))
-    val cwd     = Files.createTempDirectory("wiremap-cli-test")
+    val cwd     = temporaryDirectory()
     val problem = s"$root/wiremap/evidence.txt:4: the snippet does not appear in `main.go`\n  at main.go | db.Open()\n"
     val result  = run(cwd, "check", "--root", s"$root/")
     assertEquals(result.code, 1)
@@ -139,7 +139,7 @@ class MainSuite extends munit.FunSuite {
       run(root, "check"),
       Result(1, "wiremap/model.txt:4: not in canonical form (wiremap fmt fixes it): expected `store orders-db on postgres`\n1 problem\n", "", Nil)
     )
-    val empty = Files.createTempDirectory("wiremap-cli-test")
+    val empty = temporaryDirectory()
     assertEquals(
       run(empty, "check").out,
       "wiremap/model.txt: the file does not exist\nwiremap/evidence.txt: the file does not exist\n2 problems\n"
@@ -205,7 +205,7 @@ class MainSuite extends munit.FunSuite {
   }
 
   test("report from a base without wiremap/ reports everything as added") {
-    val base   = Files.createTempDirectory("wiremap-cli-test")
+    val base   = temporaryDirectory()
     val result = run(repository(), "report", "--base", base.toString)
     assertEquals(result.code, 0)
     assert(result.out.startsWith("# Architecture change\n\n2 nodes added; 1 edge added; 1 rule added.\n"), result.out)
@@ -250,7 +250,7 @@ class MainSuite extends munit.FunSuite {
 
   test("view writes the page to wiremap.html in the current directory, prints its path, and doesn't open it under CI") {
     val root   = repository()
-    val cwd    = Files.createTempDirectory("wiremap-cli-test")
+    val cwd    = temporaryDirectory()
     val result = run(cwd, "view", "--root", root.toString)
     val page   = cwd.resolve("wiremap.html")
     assertEquals(result, Result(0, s"$page\n", "", Nil))
@@ -260,7 +260,7 @@ class MainSuite extends munit.FunSuite {
 
   test("view names the boundary around a model's own nodes after the repository's folder") {
     val root = repository(model = model + "external pay outside\n")
-    val cwd  = Files.createTempDirectory("wiremap-cli-test")
+    val cwd  = temporaryDirectory()
     assertEquals(run(cwd, "view", "--root", root.toString, "--no-open").code, 0)
     assert(read(cwd, "wiremap.html").contains(s""""boundary":{"name":"${root.getFileName}""""))
   }
@@ -268,7 +268,7 @@ class MainSuite extends munit.FunSuite {
   test("view with a base writes the change page to --out, the same bytes every time, and --no-open keeps it closed") {
     val base  = repository()
     val head  = repository(model = headModel)
-    val out   = Files.createTempDirectory("wiremap-cli-test")
+    val out   = temporaryDirectory()
     val first = runWith(Map.empty, head, "view", "--base", base.toString, "--out", out.resolve("a.html").toString, "--no-open")
     assertEquals(first, Result(0, s"${out.resolve("a.html")}\n", "", Nil))
     assertEquals(run(head, "view", "--base", base.toString, "--out", out.resolve("b.html").toString).code, 0)
@@ -282,7 +282,7 @@ class MainSuite extends munit.FunSuite {
   }
 
   test("view exits 1 when the head has no model") {
-    val cwd    = Files.createTempDirectory("wiremap-cli-test")
+    val cwd    = temporaryDirectory()
     val result = run(cwd, "view", "--no-open")
     assertEquals(result.code, 1)
     assertEquals(result.err, "wiremap/model.txt: the file does not exist\nwiremap/evidence.txt: the file does not exist\n")
