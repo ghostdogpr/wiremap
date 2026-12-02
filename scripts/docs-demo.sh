@@ -1,8 +1,8 @@
 #!/bin/sh
 # Regenerates the live demo of the docs site from the bookshop model in docs/demo/: it puts both models in canonical form and writes
 # docs/public/demo/bookshop.html, the viewer page that the site embeds, with the Change tab from base to head. It also writes the rules
-# page's variant, docs/demo/violation/, the head with its rule on externals but not the rule's exception for the carrier, so that
-# shipping's call to the carrier breaks it, and its page, docs/public/demo/bookshop-violation.html. The track changes page's variant,
+# page's variant, docs/demo/violation/, the head with a rule that only orders calls outside systems, which shipping's call to the carrier
+# breaks, and its page, docs/public/demo/bookshop-violation.html. The track changes page's variant,
 # docs/demo/proposal/, is the head with a planned notifications service that consumes order-placed, and its page,
 # docs/public/demo/bookshop-proposal.html, has the Change tab from the head to it. It writes docs/public/view/index.html, the viewer the site hosts for the links of `--link`: the demo page
 # with its data taken out. Last, it writes the map of each real system the Examples page links to, docs/public/examples/<name>.html, from
@@ -19,13 +19,16 @@ mkdir -p docs/public/demo
 wiremap view --base docs/demo/base --root docs/demo/head --out docs/public/demo/bookshop.html --no-open
 
 mkdir -p docs/demo/violation/wiremap
-sed 's/^\(rule no call to any external except from orders\) except from shipping to carrier$/\1/' docs/demo/head/wiremap/model.txt \
-  > docs/demo/violation/wiremap/model.txt
-if cmp -s docs/demo/head/wiremap/model.txt docs/demo/violation/wiremap/model.txt; then
-  echo "docs-demo.sh: the head has no rule on externals with the carrier's exception to take out" >&2
+if grep -q '^rule no call to any external' docs/demo/head/wiremap/model.txt; then
+  echo "docs-demo.sh: the head already has a rule on externals, which the rules page adds" >&2
   exit 1
 fi
+{
+  cat docs/demo/head/wiremap/model.txt
+  echo 'rule no call to any external except from orders'
+} > docs/demo/violation/wiremap/model.txt
 cp docs/demo/head/wiremap/evidence.txt docs/demo/violation/wiremap/evidence.txt
+wiremap fmt --root docs/demo/violation
 wiremap view --base docs/demo/base --root docs/demo/violation --out docs/public/demo/bookshop-violation.html --no-open
 
 mkdir -p docs/demo/proposal/wiremap

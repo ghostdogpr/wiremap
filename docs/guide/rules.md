@@ -7,7 +7,7 @@ Ask your agent:
 It adds the rule to `wiremap/model.txt` and runs `wiremap check`, which fails on every edge that breaks it. In the bookshop, shipping calls the carrier:
 
 ```
-wiremap/model.txt:7: shipping call carrier breaks `rule no call to any external except from orders` (line 35)
+wiremap/model.txt:7: shipping call carrier breaks `rule no call to any external except from orders` (line 34)
   at services/shipping/src/main/java/bookshop/shipping/CarrierClient.java | URI.create(config.carrierUrl()) (wiremap/evidence.txt:13)
   at deploy/shipping.env | CARRIER_URL=https://api.carrier.example.com (wiremap/evidence.txt:14)
 1 problem
@@ -35,10 +35,9 @@ Rules belong to your team: the agent adds, changes or removes one only when you 
 
 ## What the agent writes
 
-The bookshop's rules, at the end of `wiremap/model.txt`:
+The bookshop's rules after these two requests, at the end of `wiremap/model.txt`:
 
 ```
-rule no call from group fulfilment to group checkout
 rule no call to any external except from orders except from shipping to carrier
 rule no edge to payment-provider except from orders
 rule no write to orders-db except from orders

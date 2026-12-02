@@ -20,6 +20,5 @@ group checkout {
   member web
 }
 
-rule no call to any external except from orders
 rule no edge to payment-provider except from orders
 rule no write to orders-db except from orders

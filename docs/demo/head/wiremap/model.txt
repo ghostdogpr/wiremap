@@ -31,7 +31,5 @@ group fulfilment {
   member shipping
 }
 
-rule no call from group fulfilment to group checkout
-rule no call to any external except from orders except from shipping to carrier
 rule no edge to payment-provider except from orders
 rule no write to orders-db except from orders
