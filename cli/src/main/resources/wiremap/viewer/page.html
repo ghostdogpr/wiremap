@@ -90,8 +90,6 @@ button { font: inherit; color: inherit; }
 .tabs a { display: flex; align-items: center; gap: 7px; padding: 5px 13px; border-radius: 7px; text-decoration: none; color: var(--muted); font-size: 13.5px; font-weight: 500; transition: color .2s, background .2s; white-space: nowrap; }
 .tabs a:hover { color: var(--fg); }
 .tabs a.on { background: var(--surface); color: var(--fg); box-shadow: var(--shadow); }
-.tabs a i { font-style: normal; font-family: "Geist Mono", monospace; font-size: 11px; color: var(--faint); }
-.tabs a.on i { color: var(--muted); }
 .spacer { flex: 1; }
 .iconbtn { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; color: var(--fg-2); flex: none; }
 .iconbtn:hover { color: var(--fg); border-color: var(--line-2); }
@@ -317,7 +315,6 @@ svg.dim .edge.lit { opacity: 1; }
   .meta-pill { display: none; }
   .tabs { order: 3; width: 100%; }
   .tabs a { flex: 1; justify-content: center; padding: 6px 4px; }
-  .tabs a i { display: none; }
   .q { padding: 16px 16px 2px; }
   .q h1 { font-size: 21px; }
   .stage { display: block; }
@@ -1026,7 +1023,7 @@ function route(refit = false) {
   else focus(view.focusIds);
 }
 // Map, then Change when there is a base.
-$("#tabs").innerHTML = [["map", "Map"], ["change", "Change"]].filter(([v]) => views[v]).map(([v, t], i) => `<a href="${esc(at(v))}" data-v="${v}">${t} <i>${i + 1}</i></a>`).join("");
+$("#tabs").innerHTML = [["map", "Map"], ["change", "Change"]].filter(([v]) => views[v]).map(([v, t]) => `<a href="${esc(at(v))}" data-v="${v}">${t}</a>`).join("");
 if (EMBED) $("#tools").prepend($("#tabs")); // with no header, the tabs head the map card
 function orient() { return matchMedia("(max-width: 760px)").matches ? "v" : "h"; } // the stylesheet's breakpoint
 function rebuild() { O = orient(); K = null; route(true); }
