@@ -1,39 +1,10 @@
 package wiremap.cli
 
-import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.{Files, Path, Paths}
-import java.nio.file.attribute.PosixFilePermissions
-import java.util.concurrent.TimeUnit
-
-import scala.jdk.CollectionConverters.*
+import java.nio.file.{Files, Path}
 
 // The plugin's bin/wiremap, run by sh in a copy of the plugin with its own version file, a fake release served from a directory through
 // install.sh's WIREMAP_BASE_URL, a temporary HOME and a PATH with no other wiremap: no network, and nothing outside the test is touched.
-class BinSuite extends munit.FunSuite with TemporaryFiles {
-
-  /**
-    * What a run of bin/wiremap printed and returned.
-    */
-  final case class Result(code: Int, out: String, err: String)
-
-  private val windows = System.getProperty("os.name", "").toLowerCase.contains("windows")
-
-  private val checkout: Path = {
-    def find(dir: Path): Option[Path] =
-      Option(dir).flatMap(d => Some(d).filter(d => Files.isRegularFile(d.resolve("bin/wiremap"))).orElse(find(d.getParent)))
-    find(Paths.get("").toAbsolutePath).getOrElse(Paths.get("").toAbsolutePath)
-  }
-
-  // The system's directories without any wiremap in them, for the tools bin/wiremap and install.sh use.
-  private val systemPath: List[String] =
-    sys.env.getOrElse("PATH", "").split(':').toList.filter(dir => dir.nonEmpty && !Files.exists(Paths.get(dir).resolve("wiremap")))
-
-  private def write(file: Path, content: String, executable: Boolean = false): Path = {
-    Files.createDirectories(file.getParent): Unit
-    Files.write(file, content.getBytes(UTF_8)): Unit
-    if (executable) Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-xr-x")): Unit
-    file
-  }
+class BinSuite extends munit.FunSuite with ShellScripts {
 
   // A stand-in for a wiremap binary of this version, which prints its name and arguments.
   private def stub(file: Path, version: String, name: String): Path =
@@ -75,23 +46,6 @@ class BinSuite extends munit.FunSuite with TemporaryFiles {
     base
   }
 
-  private def command(cwd: Path, args: String*): Result = runIn(cwd, Map("PATH" -> systemPath.mkString(":")), args*)
-
-  private def runIn(cwd: Path, env: Map[String, String], args: String*): Result = {
-    val output  = temporaryDirectory()
-    val out     = output.resolve("out")
-    val err     = output.resolve("err")
-    val builder = new ProcessBuilder(args*).directory(cwd.toFile).redirectOutput(out.toFile).redirectError(err.toFile)
-    builder.environment().clear()
-    builder.environment().putAll(env.asJava)
-    val process = builder.start()
-    if (!process.waitFor(20, TimeUnit.SECONDS)) {
-      process.destroyForcibly(): Unit
-      fail(s"${args.mkString(" ")} did not finish")
-    }
-    Result(process.exitValue(), Files.readString(out), Files.readString(err))
-  }
-
   // Runs the plugin's bin/wiremap with these arguments, a HOME of its own, the directories given before the system's on the PATH, and
   // the variables given.
   private def wiremap(plugin: Path, home: Path, path: List[Path], env: Map[String, String], args: String*): Result =
@@ -100,8 +54,6 @@ class BinSuite extends munit.FunSuite with TemporaryFiles {
       Map("HOME" -> home.toString, "PATH" -> (path.map(_.toString) ++ systemPath).mkString(":")) ++ env,
       ("sh" :: plugin.resolve("bin/wiremap").toString :: args.toList)*
     )
-
-  override def beforeEach(context: BeforeEach): Unit = assume(!windows, "bin/wiremap is a POSIX shell script")
 
   test("the skill names the version of wiremap it needs, which bin/wiremap reads") {
     val version = Files.readString(checkout.resolve("skills/wiremap/wiremap-version.txt"))

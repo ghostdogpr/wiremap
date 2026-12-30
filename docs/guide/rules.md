@@ -44,3 +44,5 @@ rule no write to orders-db except from orders
 ```
 
 A rule names the kinds of edges it forbids, and can narrow them by source, target and exceptions: the [model specification](../reference/format.md#rules) has the syntax.
+
+Next: [set up CI](ci.md).

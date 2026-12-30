@@ -1,0 +1,17 @@
+name: Wiremap
+description: Checks the models in the folders a pull request changes, and comments on it with its architecture change
+
+inputs:
+  viewer-url:
+    description: The address of a viewer you host yourself, which the reports link to instead of the one on Wiremap's docs site.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh"
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PULL_REQUEST: ${{ github.event.pull_request.number }}
+        PULL_REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
+        WIREMAP_VIEWER_URL: ${{ inputs.viewer-url }}

@@ -5,9 +5,7 @@ private[model] object Formatter {
 
   // `String#compareTo` compares UTF-16 code units, which orders characters outside the Basic Multilingual Plane differently from code
   // points.
-  val byCodePoint: Ordering[String] = (a, b) => java.util.Arrays.compare(a.codePoints().toArray, b.codePoints().toArray)
-
-  private given Ordering[String] = byCodePoint
+  private given Ordering[String] = (a, b) => java.util.Arrays.compare(a.codePoints().toArray, b.codePoints().toArray)
 
   def model(model: Model): String = {
     val nodes  = model.nodes.sortBy(n => (n.kind.ordinal, n.id.value)).flatMap(node)
@@ -78,10 +76,14 @@ private[model] object Formatter {
   }
 
   private def group(group: Group): List[String] = {
-    val members = group.members.sortBy(_.node.value).flatMap(m => comments(m.comments, "  ") :+ s"  member ${m.node.value}")
-    val inner   = group.groups.sortBy(_.group.value).flatMap(g => comments(g.comments, "  ") :+ s"  group ${g.group.value}")
-    modelBlock(group.comments, s"group ${group.id.value}", members ++ inner, group.closingComments)
+    val members = group.members.sortBy(_.node.value).flatMap(m => comments(m.comments, "  ") :+ s"  ${memberLine(m.node)}")
+    val inner   = group.groups.sortBy(_.group.value).flatMap(g => comments(g.comments, "  ") :+ s"  ${groupLine(g.group)}")
+    modelBlock(group.comments, groupLine(group.id), members ++ inner, group.closingComments)
   }
+
+  def groupLine(id: GroupId): String = s"group ${id.value}"
+
+  def memberLine(node: NodeId): String = s"member ${node.value}"
 
   // A model block keeps its braces when it holds a comment, so that the comment keeps its place.
   private def modelBlock(before: List[String], head: String, lines: List[String], closing: List[String]): List[String] =

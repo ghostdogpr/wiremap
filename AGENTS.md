@@ -11,10 +11,12 @@ Tests in both modules use munit.
 
 `skills/wiremap/` is the agent skill that writes a model, updates it and reports a pull request's change. It holds the format spec, `format.md`, and the command reference, `cli.md`, which the docs site includes as pages, so the skill is self-contained and there is one copy of each. When you change the format or the CLI's commands, update them and check the rest of the skill too. The repository is its own plugin marketplace for Claude Code and Codex (`.claude-plugin/`). In Claude Code the plugin's `bin/` is on the `PATH` of Claude's shell: `bin/wiremap` runs the release that `skills/wiremap/wiremap-version.txt` names, which it downloads with `install.sh` into a per-version user cache directory on first use, or a `wiremap` on the `PATH` at least that recent, so binaries never go in git. `BinSuite` tests it with a fake release and never touches the real cache.
 
+`action.yml` is the GitHub Action that adopters run on their pull requests, as `docs/guide/ci.md` describes. It only passes its input and the pull request to `scripts/action.sh`, which runs `bin/wiremap`, so a tag of the action runs the release that `wiremap-version.txt` names at that tag. The script must run in the Bash 3.2 of macOS. `ActionSuite` runs it on temporary git repositories, with this build's `Main` as `wiremap` and a fake `gh`, which needs `jq` on the `PATH`.
+
 ## Building and testing
 
 - Run sbt with `sbt --client <command>`. Run `sbt --client reload` on its own when the build changes, and `sbt --client shutdown` before a command that needs new environment variables or JVM options.
-- `test` runs the tests of both modules.
+- `test` runs the tests of both modules. sbt keeps the results of a suite until its Scala code changes, so after changing `bin/wiremap`, `install.sh` or `scripts/action.sh`, run `cli/testFull`.
 - `fmt` formats the sources and the build, and `check` verifies the formatting. Run `fmt` before you finish.
 - `cli/nativeImage` builds the native image at `target/out/jvm/scala-3.9.0/wiremap-cli/native-image/wiremap`. The plugin downloads GraalVM through Coursier, or uses `GRAALVM_HOME` when it is set. The version printed by `wiremap --version` is the build's `version`, which sbt-dynver takes from the git tag (`v0.1.0` gives `0.1.0`).
 - `.github/workflows/release.yml` builds the native image for each platform when a release is published, checks that `skills/wiremap/wiremap-version.txt` and the binary both give the release's version (so a release bumps that file first) and that it prints the golden report of `model/src/test/resources/otel/457/` byte for byte, and uploads it compressed to the release; `install.sh` installs it from there.

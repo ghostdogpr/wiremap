@@ -72,7 +72,7 @@ class MainSuite extends munit.FunSuite with TemporaryFiles {
       val result = run(cwd, args*)
       assertEquals(result.code, 0)
       assert(result.out.startsWith("Usage: wiremap <command> [options]\n"), result.out)
-      assert(List("check", "fmt", "report --base <dir>", "view", "--no-open").forall(result.out.contains), result.out)
+      assert(List("check", "fmt", "report --base <base>", "view", "--no-open").forall(result.out.contains), result.out)
     }
     assertEquals(run(cwd, "--version"), Result(0, s"${Main.versionText}\n", "", Nil))
   }
@@ -80,7 +80,7 @@ class MainSuite extends munit.FunSuite with TemporaryFiles {
   test("-v and -h are an option's value after --root, --base or --out") {
     val cwd = temporaryDirectory()
     assertEquals(run(cwd, "view", "--root", repository().toString, "--out", "-v"), Result(0, s"${cwd.resolve("-v")}\n", "", Nil))
-    assertEquals(run(repository(), "report", "--base", "-h"), Result(1, "", "wiremap: `-h` is not a directory\n", Nil))
+    assertEquals(run(committed(repository()), "report", "--base", "-h"), noCommit("-h"))
   }
 
   test("a wrong command line exits 2 with the reason on stderr") {
@@ -184,17 +184,12 @@ class MainSuite extends munit.FunSuite with TemporaryFiles {
   private val headModel = model.replace("  write orders-db\n", "  write orders-db via pgbouncer\n")
 
   private val headReport =
-    """# Architecture change
+    """### Architecture change
       |
-      |1 edge changed.
-      |
-      |## Edges
-      |
-      |### Changed
-      |
-      |- `checkout write orders-db via pgbouncer`
-      |  - via: none → `pgbouncer`
-      |  - `at main.go | db.Open()`
+      |```diff
+      |- checkout write orders-db
+      |+ checkout write orders-db via pgbouncer
+      |```
       |""".stripMargin
 
   test("report prints the change from the base to the head in Markdown, the same bytes every time") {
@@ -204,21 +199,106 @@ class MainSuite extends munit.FunSuite with TemporaryFiles {
     assertEquals(run(base, "report", "--base", base.toString, "--root", head.toString), Result(0, headReport, "", Nil))
   }
 
+  // The report of everything in `model` as added.
+  private val adoption =
+    """### Architecture change
+      |
+      |```diff
+      |+ service checkout on go
+      |+ checkout write orders-db
+      |+ store orders-db on postgres
+      |+ rule no write to orders-db except from checkout
+      |```
+      |""".stripMargin
+
   test("report from a base without wiremap/ reports everything as added") {
-    val base   = temporaryDirectory()
-    val result = run(repository(), "report", "--base", base.toString)
-    assertEquals(result.code, 0)
-    assert(result.out.startsWith("# Architecture change\n\n2 nodes added; 1 edge added; 1 rule added.\n"), result.out)
+    assertEquals(run(repository(), "report", "--base", temporaryDirectory().toString), Result(0, adoption, "", Nil))
   }
 
-  test("report exits 1 with the problems on stderr when a model doesn't parse, or the base isn't a directory") {
+  test("report exits 1 with the problems on stderr when a model doesn't parse, or the base is neither a directory nor a commit") {
     val base    = repository(model = "service checkout {\n")
     val result  = run(repository(), "report", "--base", base.toString)
     assertEquals(result.code, 1)
     assertEquals(result.out, "")
     assert(result.err.startsWith(s"$base/wiremap/model.txt:"), result.err)
     val missing = base.resolve("missing").toString
-    assertEquals(run(repository(), "report", "--base", missing), Result(1, "", s"wiremap: `$missing` is not a directory\n", Nil))
+    assertEquals(run(committed(repository()), "report", "--base", missing), noCommit(missing))
+    val outside = run(repository(), "report", "--base", "main")
+    assertEquals((outside.code, outside.out), (1, ""))
+    assert(outside.err.startsWith("wiremap: `main` is not a directory and can't be read as a commit: not a git repository"), outside.err)
+  }
+
+  private def noCommit(base: String): Result =
+    Result(1, "", s"wiremap: `$base` is not a directory and can't be read as a commit: Not a valid object name $base^{commit}\n", Nil)
+
+  // Makes `root` a git repository with everything in it committed on the branch `main`, and returns it.
+  private def committed(root: Path): Path = {
+    git(root, "init", "-q", "-b", "main"): Unit
+    commit(root)
+    root
+  }
+
+  test("report and view take a branch, a tag or a commit as the base, and the files as they are as the head") {
+    val root = committed(repository())
+    val base = repository()
+    git(root, "tag", "v1"): Unit
+    git(root, "switch", "-q", "-c", "feature"): Unit
+    write(root, "wiremap/model.txt", headModel)
+    List("main", "v1", "HEAD", git(root, "rev-parse", "HEAD"), git(root, "rev-parse", "--short", "HEAD")).foreach { revision =>
+      assertEquals(run(root, "report", "--base", revision), Result(0, headReport, "", Nil), revision)
+    }
+    commit(root)
+    assertEquals(run(root, "report", "--base", "HEAD~1"), Result(0, headReport, "", Nil))
+    assertEquals(run(temporaryDirectory(), "report", "--base", "main", "--root", root.toString), Result(0, headReport, "", Nil))
+    assertEquals(run(root, "view", "--link", "--base", "main"), run(root, "view", "--link", "--base", base.toString))
+  }
+
+  test("a base commit is read at the root's path in the git repository, and is an empty model when it has no wiremap/ there") {
+    val parent  = committed(repository(model = "service other\n", evidence = ""))
+    val root    = parent.resolve("services/checkout")
+    write(root, "wiremap/model.txt", model)
+    write(root, "wiremap/evidence.txt", evidence)
+    commit(parent)
+    write(root, "wiremap/model.txt", headModel)
+    assertEquals(run(parent, "report", "--base", "main", "--root", "services/checkout"), Result(0, headReport, "", Nil))
+    val adopted = adoption.replace("checkout write orders-db", "checkout write orders-db via pgbouncer")
+    assertEquals(run(parent, "report", "--base", "main~1", "--root", "services/checkout"), Result(0, adopted, "", Nil))
+  }
+
+  test("a directory is the base rather than the branch of the same name, which its full name still gives") {
+    val root = committed(repository())
+    git(root, "branch", "before"): Unit
+    write(root, "before/wiremap/model.txt", headModel)
+    write(root, "before/wiremap/evidence.txt", evidence)
+    write(root, "wiremap/model.txt", headModel)
+    assert(run(root, "report", "--base", "before").out.startsWith("### Architecture change\n\nNo architecture change."))
+    assertEquals(run(root, "report", "--base", "refs/heads/before"), Result(0, headReport, "", Nil))
+  }
+
+  test("only the model of the base is read: its evidence may be missing or not parse, where the head's may not") {
+    val root    = committed(repository(evidence = "service checkout {\n"))
+    val broken  = repository(evidence = "service checkout {\n")
+    val missing = repository()
+    Files.delete(missing.resolve("wiremap/evidence.txt"))
+    write(root, "wiremap/model.txt", headModel)
+    write(root, "wiremap/evidence.txt", evidence)
+    List("main", broken.toString, missing.toString).foreach { base =>
+      assertEquals(run(root, "report", "--base", base), Result(0, headReport, "", Nil), base)
+      assertEquals(run(root, "view", "--link", "--base", base).code, 0, base)
+      assertEquals(run(broken, "report", "--base", base).code, 1, base)
+    }
+  }
+
+  test("a base with a wiremap/ and no model is a problem, which starts with the base as given") {
+    val base   = repository()
+    Files.delete(base.resolve("wiremap/model.txt"))
+    assertEquals(run(repository(), "report", "--base", base.toString), Result(1, "", s"$base/wiremap/model.txt: the file does not exist\n", Nil))
+    val root   = committed(base)
+    write(root, "wiremap/model.txt", model)
+    val result = run(root, "report", "--base", "main")
+    assertEquals((result.code, result.out), (1, ""))
+    assert(result.err.startsWith("main:wiremap/model.txt: path 'wiremap/model.txt' "), result.err)
+    assert(run(root.getParent, "report", "--base", "main", "--root", root.toString).err.startsWith(s"main:$root/wiremap/model.txt:"))
   }
 
   test("report exits 1 when the report can't be written to stdout") {
@@ -298,6 +378,7 @@ class MainSuite extends munit.FunSuite with TemporaryFiles {
     assert(result.out.endsWith("~change)\n"), result.out)
     val local  = runWith(Map("CI" -> "true", "WIREMAP_VIEWER_URL" -> "http://localhost:5179/view/"), head, "report", "--base", base.toString, "--link")
     assert(local.out.contains("](http://localhost:5179/view/#"), local.out)
+    assertEquals(runWith(Map("CI" -> "true", "WIREMAP_VIEWER_URL" -> ""), head, "report", "--base", base.toString, "--link"), result)
   }
 
   test("view --link prints the link instead of writing a page, on the Map without a base, never opens it, and doesn't take --out") {
