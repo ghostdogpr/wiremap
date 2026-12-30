@@ -37,12 +37,13 @@ object Main {
       |Commands:
       |  check                check the model against the repository
       |  fmt                  rewrite the model and evidence files in canonical form
-      |  report --base <dir>  print the change from the model at <dir> to this one, in Markdown
+      |  report --base <base> print the change from the model at <base> to this one, in Markdown
       |  view                 write the viewer page and open it in the browser
       |
       |Options:
       |  --root <dir>         the repository root, the current directory by default
-      |  --base <dir>         view: also show the change from the model at <dir>
+      |  --base <base>        the repository root of the model before the change, or a branch, tag or commit;
+      |                       view: also show the change from that model
       |  --link               report: end with a link that opens the change in the hosted viewer;
       |                       view: print that link instead of writing a page
       |  --out <file>         view: the page to write, wiremap.html in the current directory by default
@@ -160,12 +161,12 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
     )
 
   // Where `--link` points: the viewer the docs site hosts, or WIREMAP_VIEWER_URL, such as the docs' dev server, for testing.
-  private def viewer: String = env.getOrElse("WIREMAP_VIEWER_URL", "https://ghostdogpr.github.io/wiremap/view/")
+  private def viewer: String = env.get("WIREMAP_VIEWER_URL").filter(_.nonEmpty).getOrElse("https://ghostdogpr.github.io/wiremap/view/")
 
   def report(options: ReportOptions): Int = {
     val result = for {
       (head, evidence)     <- load(options.root)
-      (base, baseEvidence) <- loadBase(options.base)
+      (base, baseEvidence) <- loadBase(options.base, options.root)
     } yield {
       out.print(Wiremap.report(base, baseEvidence, head, evidence))
       if (options.link.value)
@@ -186,7 +187,7 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
     } else {
       val result = for {
         (head, evidence) <- load(options.root)
-        base             <- options.base.fold(Right(None))(loadBase(_).map(b => Some(b._1)))
+        base             <- options.base.fold(Right(None))(loadBase(_, options.root).map(b => Some(b._1)))
       } yield
         if (options.link.value) {
           line(out, Viewer.link(viewer, Main.version, head, evidence, base, folder(options.root)))
@@ -214,19 +215,34 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
   private def folder(dir: String): Option[String] = Try(cwd.resolve(dir).toRealPath()).toOption.flatMap(p => Option(p.getFileName)).map(_.toString)
 
   // The model and evidence of the repository at `dir`, or the exit status once their problems are on `err`.
-  private def load(dir: String): Either[Int, (Model, Evidence)] = directory(dir).flatMap(parse(dir, _))
+  private def load(dir: String): Either[Int, (Model, Evidence)] = directory(dir).flatMap(path => parsed(located(dir, _), Wiremap.load(path)))
 
-  // A base without `wiremap/` is an empty model, so that the change that adopts Wiremap adds everything. An entry that can't be looked up
-  // isn't taken for a missing one.
-  private def loadBase(dir: String): Either[Int, (Model, Evidence)] =
-    directory(dir).flatMap { path =>
-      if (Files.notExists(path.resolve("wiremap"), LinkOption.NOFOLLOW_LINKS)) Right((Model(Nil, Nil, Nil, Nil), Evidence(Nil, Nil, Nil)))
-      else parse(dir, path)
+  private val empty: (Model, Evidence) = (Model(Nil, Nil, Nil, Nil), Evidence(Nil, Nil, Nil))
+
+  // The model and evidence of the repository at `base`, or those that the repository at `root` had at the commit `base`. A base without
+  // `wiremap/` is an empty model, so that the change that adopts Wiremap adds everything. An entry that can't be looked up isn't taken for
+  // a missing one.
+  private def loadBase(base: String, root: String): Either[Int, (Model, Evidence)] =
+    Try(cwd.resolve(base)).toOption.filter(Files.isDirectory(_)) match {
+      case None                                                                              => loadCommit(base, root)
+      case Some(path) if Files.notExists(path.resolve("wiremap"), LinkOption.NOFOLLOW_LINKS) => Right(empty)
+      case Some(path)                                                                        => parsed(located(base, _), Wiremap.load(path))
     }
 
-  private def parse(dir: String, path: Path): Either[Int, (Model, Evidence)] =
-    Wiremap.load(path).left.map { problems =>
-      problems.foreach(p => line(err, located(dir, p.render)))
+  private def loadCommit(revision: String, root: String): Either[Int, (Model, Evidence)] = {
+    val git = new Git(cwd.resolve(root))
+    git.contains(revision, "wiremap") match {
+      case Left(reason) =>
+        line(err, s"wiremap: `$revision` is not a directory and can't be read as a commit: $reason")
+        Left(1)
+      case Right(false) => Right(empty)
+      case Right(true)  => parsed(p => s"$revision:${located(root, p)}", Wiremap.load(git.file(revision, _)))
+    }
+  }
+
+  private def parsed(located: String => String, loaded: Either[List[Problem], (Model, Evidence)]): Either[Int, (Model, Evidence)] =
+    loaded.left.map { problems =>
+      problems.foreach(p => line(err, located(p.render)))
       1
     }
 }

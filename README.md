@@ -45,7 +45,9 @@ wiremap check
 wiremap view
 ```
 
-After a change, ask the agent to "update the Wiremap model", and see the change with `wiremap report --base <dir>` or `wiremap view --base <dir>`.
+After a change, ask the agent to "update the Wiremap model", and see the change with `wiremap report --base main` or `wiremap view --base main`.
+
+To check the model and comment with the architecture change on every pull request, [add the GitHub Action](https://ghostdogpr.github.io/wiremap/guide/ci) to your workflows.
 
 The [guide](https://ghostdogpr.github.io/wiremap/guide/introduction) covers the rest, and the reference is in the skill: the [model specification](skills/wiremap/format.md) and the [CLI usage](skills/wiremap/cli.md).
 

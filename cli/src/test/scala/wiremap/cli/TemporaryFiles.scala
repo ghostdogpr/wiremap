@@ -1,6 +1,7 @@
 package wiremap.cli
 
 import java.io.IOException
+import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, FileVisitResult, Path, SimpleFileVisitor}
 import java.nio.file.attribute.BasicFileAttributes
 
@@ -18,6 +19,20 @@ trait TemporaryFiles extends munit.FunSuite {
     val directory = Files.createTempDirectory(s"wiremap-${getClass.getSimpleName}-")
     created.synchronized(created += directory): Unit
     directory
+  }
+
+  protected def git(directory: Path, args: String*): String = {
+    val settings = List("user.name=test", "user.email=test@example.com", "commit.gpgsign=false", "tag.gpgsign=false", "core.hooksPath=/dev/null")
+    val process  =
+      new ProcessBuilder(("git" :: settings.flatMap(List("-c", _)) ++ args)*).directory(directory.toFile).redirectErrorStream(true).start()
+    val output   = new String(process.getInputStream.readAllBytes(), UTF_8)
+    assertEquals(process.waitFor(), 0, output)
+    output.trim
+  }
+
+  protected def commit(repository: Path): Unit = {
+    git(repository, "add", "-A"): Unit
+    git(repository, "commit", "-q", "-m", "change"): Unit
   }
 
   override def afterEach(context: AfterEach): Unit =

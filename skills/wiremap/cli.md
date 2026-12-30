@@ -5,11 +5,11 @@
 ```
 wiremap check [--root <dir>]
 wiremap fmt [--root <dir>]
-wiremap report --base <dir> [--link] [--root <dir>]
-wiremap view [--base <dir>] [--out <file> | --link] [--no-open] [--root <dir>]
+wiremap report --base <base> [--link] [--root <dir>]
+wiremap view [--base <base>] [--out <file> | --link] [--no-open] [--root <dir>]
 ```
 
-Every command works on the repository root given by `--root`, the current directory by default. It doesn't look for `wiremap/` in parent directories, but `check` reads an anchor path that starts with `/` from the git root at or above it, so `--root services/billing` checks the model of one directory of a monorepo. Each problem's location and each file `fmt` prints start with `--root` as given, or with `--base` for the base's problems, so they hold from the current directory.
+Every command works on the repository root given by `--root`, the current directory by default. It doesn't look for `wiremap/` in parent directories, but `check` reads an anchor path that starts with `/` from the git root at or above it, so `--root services/billing` checks the model of one directory of a monorepo. Each problem's location and each file `fmt` prints start with `--root` as given, or with `--base` for the base's problems, so they hold from the current directory. When the base is a commit, they start with it, a colon and `--root`, such as `main:services/billing/wiremap/model.txt`.
 
 The exit status is 0 on success, 1 when a model has problems or a directory or file can't be read or written, and 2 on a wrong command line. `wiremap --help` prints the usage and `wiremap --version` the version.
 
@@ -23,7 +23,14 @@ The exit status is 0 on success, 1 when a model has problems or a directory or f
 
 ## report
 
-`report --base <dir>` prints, in Markdown on stdout, what changed from the model of the repository root `<dir>` to the model at `--root`. Both are directories, such as two checkouts. A base without `wiremap/` is an empty model, so the change that adopts Wiremap reports everything as added. Only the files need to parse: `report` doesn't validate them.
+`report --base <base>` prints, in Markdown on stdout, what changed from the model at `<base>` to the model at `--root`, as its files are, committed or not. A base without `wiremap/` is an empty model, so the change that adopts Wiremap reports everything as added. Only the files need to parse: `report` doesn't validate them.
+
+`<base>` is one of:
+
+- **A directory:** the repository root of the model before the change, such as another checkout.
+- **A commit:** a branch, a tag, a commit id or an expression such as `HEAD~1`. The model is read from the git history, at the path of `--root`, through the `git` command, which must be on the `PATH`. It is that commit's model, so when `main` has moved on since the branch started, give the commit they share: `wiremap report --base "$(git merge-base main HEAD)"`. A shallow clone, as CI often makes, has only the commits it fetched.
+
+When a name is both, the directory is used: `refs/heads/<name>` gives the branch.
 
 The report starts with `# Architecture change` and a summary line, then these sections, each left out when it is empty:
 
@@ -39,7 +46,7 @@ With `--link`, the report ends with a line `[Open in the viewer](<link>)`, which
 
 ## view
 
-`view` writes the viewer page, a self-contained HTML file, and prints its path. With `--base <dir>`, the page also shows the change from the model at `<dir>`, which may have no `wiremap/`, as for `report`. The page goes to `--out`, or `wiremap.html` in the current directory. Only the files need to parse.
+`view` writes the viewer page, a self-contained HTML file, and prints its path. With `--base <base>`, the page also shows the change from the model at `<base>`, as for `report`. The page goes to `--out`, or `wiremap.html` in the current directory. Only the files need to parse.
 
 When the model has no groups, at least one outside node and at least two nodes that aren't outside, actors aside, the Map draws a boundary around those nodes, named after the directory `--root` names. The boundary is not part of the model: no other tab, and no report, shows it.
 
