@@ -1,5 +1,9 @@
-name: Wiremap
+name: Wiremap architecture check
 description: Checks the models in the folders a pull request changes, and comments on it with its architecture change
+
+branding:
+  icon: map
+  color: blue
 
 inputs:
   viewer-url:
