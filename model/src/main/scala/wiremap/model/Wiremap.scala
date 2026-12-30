@@ -54,26 +54,27 @@ object Wiremap {
 
   def diff(base: Model, head: Model): ModelDiff = Differ(base, head)
 
-  def report(base: Model, baseEvidence: Evidence, head: Model, headEvidence: Evidence): String =
-    Reporter(base, baseEvidence, head, headEvidence)
+  def report(base: Model, head: Model): String = Reporter(base, head)
 
   // The edges that break the model's rules, found from the model alone, as `validate` reports them, without the evidence or the repository.
   def violations(model: Model): List[Violation] = Rules(model).violations
 
   // Reads and parses both files of the repository at `root`, without validating them.
-  def load(root: Path): Either[List[Problem], (Model, Evidence)] = load(bytes(root, _))
-
-  // Parses both files, without validating them, from what `bytes` gives for each path: the file's bytes, or why it can't be read.
-  def load(bytes: String => Either[String, Array[Byte]]): Either[List[Problem], (Model, Evidence)] = {
-    val model    = read(ModelFile, bytes).flatMap(parseModel)
-    val evidence = read(EvidenceFile, bytes).flatMap(parseEvidence)
+  def load(root: Path): Either[List[Problem], (Model, Evidence)] = {
+    val model    = loadModel(root)
+    val evidence = read(EvidenceFile, bytes(root, EvidenceFile)).flatMap(parseEvidence)
     model.flatMap(m => evidence.map((m, _))).left.map(_ => model.left.getOrElse(Nil) ++ evidence.left.getOrElse(Nil))
   }
 
+  def loadModel(root: Path): Either[List[Problem], Model] = loadModel(bytes(root, ModelFile))
+
+  // Parses the model file, without validating it, from its bytes, or gives the problem that it can't be read for this reason.
+  def loadModel(content: Either[String, Array[Byte]]): Either[List[Problem], Model] = read(ModelFile, content).flatMap(parseModel)
+
   // When either file doesn't parse, only its syntax problems are listed, plus whether the other file is in canonical form.
   def validate(root: Path): List[Problem] = {
-    val modelText    = read(ModelFile, bytes(root, _))
-    val evidenceText = read(EvidenceFile, bytes(root, _))
+    val modelText    = read(ModelFile, bytes(root, ModelFile))
+    val evidenceText = read(EvidenceFile, bytes(root, EvidenceFile))
     val model        = modelText.flatMap(parseModel)
     val evidence     = evidenceText.flatMap(parseEvidence)
     val syntax       = model.left.getOrElse(Nil) ++ evidence.left.getOrElse(Nil)
@@ -84,13 +85,13 @@ object Wiremap {
     found.sortBy(p => (p.file != ModelFile, p.line.getOrElse(0)))
   }
 
-  private def read(file: String, bytes: String => Either[String, Array[Byte]]): Either[List[Problem], String] =
-    bytes(file).left.map(message => List(Problem(file, None, message))).flatMap { content =>
+  private def read(file: String, content: Either[String, Array[Byte]]): Either[List[Problem], String] =
+    content.left.map(message => List(Problem(file, None, message))).flatMap { bytes =>
       val decoder = UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-      val in      = ByteBuffer.wrap(content)
-      val out     = CharBuffer.allocate(content.length)
+      val in      = ByteBuffer.wrap(bytes)
+      val out     = CharBuffer.allocate(bytes.length)
       if (decoder.decode(in, out, true).isError) {
-        val line = content.take(in.position()).count(_ == '\n') + 1
+        val line = bytes.take(in.position()).count(_ == '\n') + 1
         Left(List(Problem(file, Some(line), "the line is not valid UTF-8")))
       } else {
         decoder.flush(out): Unit

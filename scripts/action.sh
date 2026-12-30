@@ -14,7 +14,7 @@ if [ "$GITHUB_EVENT_NAME" != pull_request ] || [ "$head" != "$PULL_REQUEST_HEAD"
 fi
 
 wiremap="$GITHUB_ACTION_PATH/bin/wiremap"
-title="# Architecture change"
+title="### Architecture change"
 marker="<!-- wiremap -->"
 
 folders=()

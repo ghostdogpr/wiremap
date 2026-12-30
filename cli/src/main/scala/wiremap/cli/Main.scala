@@ -165,10 +165,10 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
 
   def report(options: ReportOptions): Int = {
     val result = for {
-      (head, evidence)     <- load(options.root)
-      (base, baseEvidence) <- loadBase(options.base, options.root)
+      (head, evidence) <- load(options.root)
+      base             <- loadBase(options.base, options.root)
     } yield {
-      out.print(Wiremap.report(base, baseEvidence, head, evidence))
+      out.print(Wiremap.report(base, head))
       if (options.link.value)
         out.print(s"\n[Open in the viewer](${Viewer.link(viewer, Main.version, head, evidence, Some(base), folder(options.root))})\n")
       // A PrintStream keeps its write errors, such as a full disk, to itself until asked.
@@ -187,7 +187,7 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
     } else {
       val result = for {
         (head, evidence) <- load(options.root)
-        base             <- options.base.fold(Right(None))(loadBase(_, options.root).map(b => Some(b._1)))
+        base             <- options.base.fold(Right(None))(loadBase(_, options.root).map(Some(_)))
       } yield
         if (options.link.value) {
           line(out, Viewer.link(viewer, Main.version, head, evidence, base, folder(options.root)))
@@ -217,30 +217,30 @@ final private class Commands(out: PrintStream, err: PrintStream, env: Map[String
   // The model and evidence of the repository at `dir`, or the exit status once their problems are on `err`.
   private def load(dir: String): Either[Int, (Model, Evidence)] = directory(dir).flatMap(path => parsed(located(dir, _), Wiremap.load(path)))
 
-  private val empty: (Model, Evidence) = (Model(Nil, Nil, Nil, Nil), Evidence(Nil, Nil, Nil))
+  private val empty: Model = Model(Nil, Nil, Nil, Nil)
 
-  // The model and evidence of the repository at `base`, or those that the repository at `root` had at the commit `base`. A base without
+  // The model of the repository at `base`, or the one that the repository at `root` had at the commit `base`. A base without
   // `wiremap/` is an empty model, so that the change that adopts Wiremap adds everything. An entry that can't be looked up isn't taken for
   // a missing one.
-  private def loadBase(base: String, root: String): Either[Int, (Model, Evidence)] =
+  private def loadBase(base: String, root: String): Either[Int, Model] =
     Try(cwd.resolve(base)).toOption.filter(Files.isDirectory(_)) match {
       case None                                                                              => loadCommit(base, root)
       case Some(path) if Files.notExists(path.resolve("wiremap"), LinkOption.NOFOLLOW_LINKS) => Right(empty)
-      case Some(path)                                                                        => parsed(located(base, _), Wiremap.load(path))
+      case Some(path)                                                                        => parsed(located(base, _), Wiremap.loadModel(path))
     }
 
-  private def loadCommit(revision: String, root: String): Either[Int, (Model, Evidence)] = {
+  private def loadCommit(revision: String, root: String): Either[Int, Model] = {
     val git = new Git(cwd.resolve(root))
     git.contains(revision, "wiremap") match {
       case Left(reason) =>
         line(err, s"wiremap: `$revision` is not a directory and can't be read as a commit: $reason")
         Left(1)
       case Right(false) => Right(empty)
-      case Right(true)  => parsed(p => s"$revision:${located(root, p)}", Wiremap.load(git.file(revision, _)))
+      case Right(true)  => parsed(p => s"$revision:${located(root, p)}", Wiremap.loadModel(git.file(revision, Wiremap.ModelFile)))
     }
   }
 
-  private def parsed(located: String => String, loaded: Either[List[Problem], (Model, Evidence)]): Either[Int, (Model, Evidence)] =
+  private def parsed[A](located: String => String, loaded: Either[List[Problem], A]): Either[Int, A] =
     loaded.left.map { problems =>
       problems.foreach(p => line(err, located(p.render)))
       1

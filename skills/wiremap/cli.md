@@ -23,7 +23,7 @@ The exit status is 0 on success, 1 when a model has problems or a directory or f
 
 ## report
 
-`report --base <base>` prints, in Markdown on stdout, what changed from the model at `<base>` to the model at `--root`, as its files are, committed or not. A base without `wiremap/` is an empty model, so the change that adopts Wiremap reports everything as added. Only the files need to parse: `report` doesn't validate them.
+`report --base <base>` prints, in Markdown on stdout, what changed from the model at `<base>` to the model at `--root`, as its files are, committed or not. A base without `wiremap/` is an empty model, so the change that adopts Wiremap reports everything as added. Of the base, only `wiremap/model.txt` is read. The files that are read only need to parse: `report` doesn't validate them.
 
 `<base>` is one of:
 
@@ -32,17 +32,26 @@ The exit status is 0 on success, 1 when a model has problems or a directory or f
 
 When a name is both, the directory is used: `refs/heads/<name>` gives the branch.
 
-The report starts with `# Architecture change` and a summary line, then these sections, each left out when it is empty:
+The report is a title and one `diff` block in the model's syntax, with a line for each node, edge, group, group member and rule that is added or removed:
 
-- Nodes: nodes added, removed and changed.
-- Edges: Added, Removed and Changed.
-- Groups: groups added, removed and changed, with their members and inner groups.
-- Rules: rules added and removed.
-- Anchors moved: the anchors gained and lost by nodes, edges and groups that both models have and the head doesn't change.
+````markdown
+### Architecture change
 
-Items are written in model syntax and each change as `name: before → after`, followed by the item's anchors in evidence syntax: the head's for added and changed items, the base's for removed ones. When only anchors changed, the summary line is "No architecture change." followed by what moved. The same inputs always give the same bytes. A report, like a viewer page or link, holds the anchors' snippets, lines copied from the repository's files: anyone who has it can read those lines.
+```diff
+- orders write orders-db
++ orders write orders-db via pgbouncer
++ service shipping on java
++ shipping consume order-placed
++ group fulfilment
++ group fulfilment member shipping
+```
+````
 
-With `--link`, the report ends with a line `[Open in the viewer](<link>)`, which opens the change on the Change tab of the viewer that the docs site hosts, https://ghostdogpr.github.io/wiremap/view/. The link carries the whole page's data, compressed, after its `#`: browsers never send that part to a server, and the hosted page loads nothing else. It also carries the version of the data, and the hosted page opens only links of its own version, so a link made by an older or newer `wiremap` says so and asks for `view` instead. The model of the OpenTelemetry demo, about 20 nodes with their anchors, gives a link of 6 to 10 KB.
+A changed node or edge is a `-` line, then a `+` line. An edge's line starts with its source, and a member's with its group. Nodes come first, then groups, then rules, in the head's order, the removed ones first.
+
+When only anchors, comments or the order of lines changed, the report says "No architecture change." in place of the block.
+
+With `--link`, the report ends with a line `[Open in the viewer](<link>)`, which opens the change on the Change tab of the viewer that the docs site hosts, https://ghostdogpr.github.io/wiremap/view/. The link carries the whole page's data, compressed, after its `#`: browsers never send that part to a server, and the hosted page loads nothing else. The data holds the anchors' snippets, lines copied from the repository's files: anyone who has the link, or a viewer page, can read those lines. The link also carries the version of the data, and the hosted page opens only links of its own version, so a link made by an older or newer `wiremap` says so and asks for `view` instead. The model of the OpenTelemetry demo, about 20 nodes with their anchors, gives a link of 6 to 10 KB.
 
 ## view
 

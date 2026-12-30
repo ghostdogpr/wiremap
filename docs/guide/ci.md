@@ -34,7 +34,7 @@ For each of these folders, it:
 The report goes to the job summary and to one comment on the pull request, which later pushes update. When the architecture doesn't change, there is no comment, and an earlier one is updated to say so. When a change can't be reported, the report says so. The job still passes when only the base's model can't be read, so that a pull request can repair it.
 
 ::: warning
-The report and its link hold the anchors' snippets, lines copied from your code and configuration. Anyone who can read the pull request, or who gets the link, can read those lines.
+The report's link holds the anchors' snippets, lines copied from your code and configuration. Anyone who can read the pull request, or who gets the link, can read those lines.
 :::
 
 ::: info

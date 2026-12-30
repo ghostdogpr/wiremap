@@ -73,8 +73,6 @@ With no model, you write two **scoped models**, of the nodes the PR touches at i
 5. Find the **touched groups**: every group that holds a touched node, and every group whose statement the PR changes (a namespace, labels, CODEOWNERS, a doc).
 6. Write `<tmp>/base/<root>/wiremap/` from the base tree and `<tmp>/head/<root>/wiremap/` from the head tree, applying the extraction rules in full to what each holds:
    - the touched nodes that exist at that commit, each with only the outgoing edges the PR could change, with their `via` and anchors: those the PR adds or removes, and those Update's steps 3 and 4 would re-check (anchored in a changed file or on a snippet that holds a value the PR sets, able to reach a node the PR adds, removes or renames, or through a `via` whose routes the PR changes). A touched node's other edges would be the same in both models: leave them out of both. Add a **context node** for every other node a written edge reaches or a group holds: its id, `as` name and tech, with the own and tech anchors the format gives it, written the same way in both models;
-   - the touched groups that exist at that commit, in full, with every member and inner group and their anchors, an inner group written in full the same way;
-
-   Write the base model first. In the head model, a fact both commits have keeps each base anchor that still holds at head and whose line still makes the fact, exactly as written at base; choose a new anchor only for one that doesn't.
+   - the touched groups that exist at that commit, in full, with every member and inner group and their anchors, an inner group written in full the same way.
 7. Finish each of the two models, giving `--root <dir>` to `fmt` and `check`.
-8. Run `wiremap report --base <tmp>/base/<root> --root <tmp>/head/<root>` and end with its output and the touched nodes and groups.
+8. Run `wiremap report --link --base <tmp>/base/<root> --root <tmp>/head/<root>` and end with its output and the touched nodes and groups. The link opens the change with its evidence, so it carries lines of the repository's code: don't post it where that code may not be read.

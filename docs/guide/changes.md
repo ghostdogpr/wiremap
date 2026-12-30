@@ -51,41 +51,23 @@ For a report of the change, ask your agent:
 
 It compares the model before and after the change and prints the report, ready for the pull request:
 
-```markdown
-# Architecture change
+````markdown
+### Architecture change
 
-3 nodes added; 3 edges added; 1 group added.
-
-## Nodes
-
-- added `service shipping on java`
-  - `at deploy/compose.yaml | shipping:`
-  - `on java at services/shipping/pom.xml | <maven.compiler.release>21</maven.compiler.release>`
-- added `channel order-placed on kafka`
-  - `at deploy/topics.yaml | - name: order-placed`
-  - `on kafka at deploy/compose.yaml | image: apache/kafka:3.9.0`
-- added `external carrier outside`
-
-## Edges
-
-### Added
-
-- `orders publish order-placed`
-  - `at services/orders/events.go | Topic: "order-placed",`
-- `shipping call carrier`
-  - `at services/shipping/src/main/java/bookshop/shipping/CarrierClient.java | URI.create(config.carrierUrl())`
-  - `at deploy/shipping.env | CARRIER_URL=https://api.carrier.example.com`
-- `shipping consume order-placed`
-  - `at services/shipping/src/main/java/bookshop/shipping/OrderListener.java | @KafkaListener(topics = "order-placed")`
-
-## Groups
-
-- added `group fulfilment`
-  - members: `order-placed, shipping`
-  - `at docs/teams.md | The fulfilment team runs shipping and the order-placed topic.`
+```diff
++ orders publish order-placed
++ service shipping on java
++ shipping call carrier
++ shipping consume order-placed
++ channel order-placed on kafka
++ external carrier outside
++ group fulfilment
++ group fulfilment member order-placed
++ group fulfilment member shipping
 ```
+````
 
-`wiremap report --link` ends the report with a link that opens the change in the viewer this site hosts: the change travels in the link itself, after its `#`, and never reaches a server. The report and the link both hold the anchors' snippets, lines copied from your code and configuration, so anyone you give them to can read those lines. Ask it to open the change in the viewer, and the Change tab plays it:
+`wiremap report --link` ends the report with a link that opens the change in the viewer this site hosts: the change travels in the link itself, after its `#`, and never reaches a server. The link holds the anchors' snippets, lines copied from your code and configuration, so anyone you give it to can read those lines. Ask it to open the change in the viewer, and the Change tab plays it:
 
 <WiremapDemo view="change" />
 
@@ -101,21 +83,14 @@ Ask your agent:
 
 It writes the new nodes and edges as `planned`, with no anchors since nothing is built yet, and prints the report:
 
-```markdown
-# Architecture change
+````markdown
+### Architecture change
 
-1 node added; 1 edge added.
-
-## Nodes
-
-- added `service notifications planned`
-
-## Edges
-
-### Added
-
-- `notifications consume order-placed planned`
+```diff
++ service notifications planned
++ notifications consume order-placed planned
 ```
+````
 
 The Change tab draws planned nodes and edges dotted:
 

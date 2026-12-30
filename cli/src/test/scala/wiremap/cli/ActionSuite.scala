@@ -141,9 +141,9 @@ class ActionSuite extends munit.FunSuite with ShellScripts {
 
   private val marker = "<!-- wiremap -->\n"
 
-  private val noChange = s"$marker# Architecture change\n\nNo architecture change."
+  private val noChange = s"$marker### Architecture change\n\nNo architecture change."
 
-  private val summaryLine = "\n\n1 node added; 1 edge added.\n"
+  private val change = "\n\n```diff\n+ orders write invoices\n+ store invoices\n```\n"
 
   private val unreported = "\n\nThe change can't be reported: see the job's log.\n\n"
 
@@ -155,8 +155,7 @@ class ActionSuite extends munit.FunSuite with ShellScripts {
     val result = pull.run()
     assertEquals(result.code, 0, result.log)
     assertEquals(result.wiremap, List("check --root .", s"report --base $base --link --root ."))
-    assert(result.summary.startsWith(s"# Architecture change$summaryLine"), result.summary)
-    assert(result.summary.contains("- `orders write invoices`"), result.summary)
+    assert(result.summary.startsWith(s"### Architecture change$change"), result.summary)
     assert(result.summary.contains("[Open in the viewer](https://ghostdogpr.github.io/wiremap/view/"), result.summary)
     assertEquals(pull.comments, List(marker + result.summary))
   }
@@ -179,7 +178,10 @@ class ActionSuite extends munit.FunSuite with ShellScripts {
     pull.commit(model("", "books", "invoices", "ledger")*)
     pull.push()
     val next = pull.run()
-    assert(next.summary.startsWith("# Architecture change\n\n2 nodes added; 2 edges added.\n"), next.summary)
+    assert(
+      next.summary.startsWith("### Architecture change\n\n```diff\n+ orders write invoices\n+ orders write ledger\n+ store invoices\n"),
+      next.summary
+    )
     assertEquals(pull.comments, List(s"${marker}Not the action's comment", marker + next.summary))
     pull.commit((model("", "books") :+ ("README.md" -> "The best bookshop\n"))*)
     pull.push()
@@ -202,8 +204,8 @@ class ActionSuite extends munit.FunSuite with ShellScripts {
     val result = pull.run()
     assertEquals(result.code, 1)
     assert(result.log.contains(s"$odd/wiremap/evidence.txt:"), result.log)
-    assert(result.summary.startsWith(s"# Architecture change in `$odd`$summaryLine"), result.summary)
-    assert(result.summary.contains(s"# Architecture change in the repository root$summaryLine"), result.summary)
+    assert(result.summary.startsWith(s"### Architecture change in `$odd`$change"), result.summary)
+    assert(result.summary.contains(s"### Architecture change in the repository root$change"), result.summary)
     assert(!result.summary.contains("shipping"), result.summary)
     assertEquals(pull.comments, List(marker + result.summary))
   }
@@ -212,7 +214,7 @@ class ActionSuite extends munit.FunSuite with ShellScripts {
     val folder             = "::error::x\n::error::orders"
     val pull               = pullRequest(model(s"$folder/", "books"), Seq(s"$folder/wiremap/model.txt" -> "service orders {\n"))
     val result             = pull.run()
-    assertEquals((result.code, result.summary), (1, s"# Architecture change in `$folder`$unreported"))
+    assertEquals((result.code, result.summary), (1, s"### Architecture change in `$folder`$unreported"))
     assertEquals(pull.comments, List(marker + result.summary))
     val lines              = result.log.linesIterator.toList
     val token              = lines.headOption.getOrElse("").stripPrefix("::stop-commands::")
@@ -226,7 +228,7 @@ class ActionSuite extends munit.FunSuite with ShellScripts {
   test("a pull request that repairs a model that didn't parse passes") {
     val pull   = pullRequest(model("", "books") :+ ("wiremap/model.txt" -> "service orders {\n"), model("", "books"))
     val result = pull.run()
-    assertEquals((result.code, result.summary), (0, s"# Architecture change$unreported"), result.log)
+    assertEquals((result.code, result.summary), (0, s"### Architecture change$unreported"), result.log)
     assertEquals(pull.comments, List(marker + result.summary))
   }
 
@@ -246,13 +248,13 @@ class ActionSuite extends munit.FunSuite with ShellScripts {
     assertEquals(result.code, 0, result.log)
     assert(result.log.contains("::warning::Wiremap could not comment on the pull request"), result.log)
     assert(result.log.contains("pull-requests: write"), result.log)
-    assert(result.summary.startsWith(s"# Architecture change$summaryLine"), result.summary)
+    assert(result.summary.startsWith(s"### Architecture change$change"), result.summary)
     assertEquals(pull.comments, Nil)
   }
 
   test("a report too long for a comment is replaced by a link to the run") {
     val pull   = changed()
-    pull.commit(model("", List.tabulate(30)(n => s"${"a" * 600}-${10 + n}") :+ "books"*)*)
+    pull.commit(model("", List.tabulate(30)(n => s"${"a" * 1200}-${10 + n}") :+ "books"*)*)
     pull.push()
     val result = pull.run()
     assertEquals(result.code, 0, result.log)
@@ -260,7 +262,7 @@ class ActionSuite extends munit.FunSuite with ShellScripts {
     assertEquals(
       pull.comments,
       List(
-        s"$marker# Architecture change\n\nThe report is too long for a comment: it is in the [job summary](https://github.com/bookshop/shop/actions/runs/42)."
+        s"$marker### Architecture change\n\nThe report is too long for a comment: it is in the [job summary](https://github.com/bookshop/shop/actions/runs/42)."
       )
     )
   }

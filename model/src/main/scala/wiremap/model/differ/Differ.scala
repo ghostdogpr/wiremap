@@ -29,9 +29,9 @@ private[model] object Differ {
     Changes(both.added, both.removed, changed)
   }
 
-  def edgeKey(e: EdgeOf): (NodeId, EdgeKind, NodeId) = (e.source, e.edge.kind, e.edge.target)
+  private def edgeKey(e: EdgeOf): (NodeId, EdgeKind, NodeId) = (e.source, e.edge.kind, e.edge.target)
 
-  def edges(model: Model): List[EdgeOf] = model.nodes.distinctBy(_.id).flatMap(n => n.edges.map(EdgeOf(n.id, _))).distinctBy(edgeKey)
+  private def edges(model: Model): List[EdgeOf] = model.nodes.distinctBy(_.id).flatMap(n => n.edges.map(EdgeOf(n.id, _))).distinctBy(edgeKey)
 
   private def members(model: Model): List[Membership] =
     model.groups.distinctBy(_.id).flatMap(g => g.members.map(m => Membership(g.id, m.node)))
